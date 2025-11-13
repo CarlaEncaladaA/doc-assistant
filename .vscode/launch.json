@@ -1,0 +1,13 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Ejecutar Asistente de Documentos",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/asistente_docs/main.py",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        }
+    ]
+}
