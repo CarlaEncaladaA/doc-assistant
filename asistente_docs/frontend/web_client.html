@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Asistente de Documentos</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --primary: #2563eb;
+        --primary-light: #3b82f6;
+        --bg: #f8fafc;
+        --card-bg: #ffffff;
+        --border: #e5e7eb;
+        --text: #1e293b;
+        --muted: #64748b;
+        --success: #22c55e;
+        --error: #ef4444;
+      }
+
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: "Inter", sans-serif;
+        background: linear-gradient(180deg, var(--bg) 0%, #e2e8f0 100%);
+        color: var(--text);
+        padding: 30px;
+      }
+
+      .container {
+        max-width: 1100px;
+        margin: 0 auto;
+        background: var(--card-bg);
+        border-radius: 16px;
+        padding: 40px;
+        box-shadow: 0 4px 25px rgba(0, 0, 0, 0.06);
+      }
+
+      h1 {
+        text-align: center;
+        font-size: 2.2rem;
+        font-weight: 700;
+        color: var(--primary);
+        margin-bottom: 8px;
+      }
+
+      .subtitle {
+        text-align: center;
+        color: var(--muted);
+        margin-bottom: 40px;
+        font-weight: 500;
+      }
+
+      .status-card {
+        background: var(--primary);
+        color: white;
+        border-radius: 12px;
+        padding: 20px;
+        text-align: center;
+        margin-bottom: 40px;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+      }
+
+      section {
+        background: #f9fafb;
+        border-radius: 12px;
+        padding: 25px 30px;
+        margin-bottom: 35px;
+        border: 1px solid var(--border);
+      }
+
+      h2 {
+        font-size: 1.3rem;
+        font-weight: 600;
+        margin-bottom: 20px;
+        color: var(--text);
+      }
+
+      input[type="file"],
+      textarea {
+        width: 100%;
+        padding: 14px;
+        border: 1.5px solid var(--border);
+        border-radius: 8px;
+        font-size: 15px;
+        margin-bottom: 12px;
+        transition: border 0.2s ease;
+      }
+
+      input[type="file"]:focus,
+      textarea:focus {
+        border-color: var(--primary);
+        outline: none;
+      }
+
+      button {
+        background: var(--primary);
+        color: white;
+        border: none;
+        padding: 10px 22px;
+        border-radius: 8px;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+
+      button:hover {
+        background: var(--primary-light);
+        transform: translateY(-1px);
+      }
+
+      button.danger {
+        background: var(--error);
+      }
+
+      .response,
+      .error {
+        border-radius: 8px;
+        padding: 14px;
+        margin-top: 15px;
+        white-space: pre-wrap;
+        font-size: 14px;
+      }
+
+      .response {
+        background: #ecfdf5;
+        border: 1.5px solid var(--success);
+        color: #166534;
+      }
+
+      .error {
+        background: #fef2f2;
+        border: 1.5px solid var(--error);
+        color: #7f1d1d;
+      }
+
+      .documents-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 18px;
+        margin-top: 15px;
+      }
+
+      .card {
+        background: white;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 18px;
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.05);
+      }
+
+      .card h3 {
+        font-size: 1rem;
+        margin-bottom: 8px;
+        color: var(--text);
+      }
+
+      .loading {
+        text-align: center;
+        color: var(--muted);
+        font-style: italic;
+        font-size: 14px;
+        margin-top: 10px;
+        display: none; /* 👈 Esto oculta el texto al inicio */
+      }
+    </style>
+  </head>
+
+  <body>
+    <div class="container">
+      <h1>Asistente de Documentos</h1>
+      <p class="subtitle">Sistema de consulta y gestión local de PDFs</p>
+
+      <div class="status-card">
+        <h2>Estado del Sistema</h2>
+        <p id="status">Conectando...</p>
+        <p id="document-count">Documentos cargados: 0</p>
+      </div>
+
+      <section>
+        <h2>📤 Cargar Documento PDF</h2>
+        <input type="file" id="fileInput" accept=".pdf" />
+        <button onclick="uploadDocument()">Cargar Documento</button>
+        <div class="loading" id="uploadLoading">Procesando documento...</div>
+        <div id="uploadResponse"></div>
+      </section>
+
+      <section>
+        <h2>❓ Hacer Consulta</h2>
+        <textarea
+          id="questionInput"
+          placeholder="Escribe tu pregunta aquí..."
+          rows="3"
+        ></textarea>
+        <button onclick="queryDocuments()">Consultar</button>
+        <div class="loading" id="queryLoading">Procesando consulta...</div>
+        <div id="queryResponse"></div>
+      </section>
+
+      <section>
+        <h2>📄 Documentos Cargados</h2>
+        <button onclick="loadDocuments()">Actualizar Lista</button>
+        <div class="documents-list" id="documentsList">
+          <p>Cargando documentos...</p>
+        </div>
+      </section>
+
+      <footer style="text-align:center; color:#64748b; font-size:13px; margin-top:40px;">
+        <p>Desarrollado como proyecto universitario — Asistente de Documentos (versión local)</p>
+      </footer>
+    </div>
+
+    <script>
+      const API_BASE = "http://localhost:8000";
+
+      window.onload = () => {
+        checkHealth();
+        loadDocuments();
+      };
+
+      async function checkHealth() {
+        try {
+          const res = await fetch(`${API_BASE}/health`);
+          const data = await res.json();
+          document.getElementById(
+            "status"
+          ).textContent = `✅ Sistema activo - ${data.status}`;
+          document.getElementById(
+            "document-count"
+          ).textContent = `Documentos cargados: ${data.documents_loaded}`;
+        } catch {
+          document.getElementById("status").textContent =
+            "❌ No se puede conectar al servidor";
+        }
+      }
+
+      async function uploadDocument() {
+        const file = document.getElementById("fileInput").files[0];
+        if (!file) return showError("uploadResponse", "Selecciona un archivo PDF");
+
+        const loading = document.getElementById("uploadLoading");
+        loading.style.display = "block";
+        const response = document.getElementById("uploadResponse");
+        response.innerHTML = "";
+
+        try {
+          const form = new FormData();
+          form.append("file", file);
+          const res = await fetch(`${API_BASE}/upload`, { method: "POST", body: form });
+          const data = await res.json();
+          if (res.ok)
+            showSuccess(
+              "uploadResponse",
+              `✅ ${data.message}\n📄 ${data.filename}\n🆔 ID: ${data.document_id.substring(
+                0,
+                8
+              )}...`
+            );
+          else showError("uploadResponse", data.detail);
+          loadDocuments();
+          checkHealth();
+        } catch (e) {
+          showError("uploadResponse", "Error de conexión");
+        } finally {
+          loading.style.display = "none";
+        }
+      }
+
+      async function queryDocuments() {
+        const question = document.getElementById("questionInput").value.trim();
+        if (!question)
+          return showError("queryResponse", "Por favor escribe una pregunta");
+
+        const loading = document.getElementById("queryLoading");
+        loading.style.display = "block";
+        const response = document.getElementById("queryResponse");
+        response.innerHTML = "";
+
+        try {
+          const res = await fetch(`${API_BASE}/query`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question }),
+          });
+          const data = await res.json();
+
+          if (res.ok) {
+            let out = `🤖 RESPUESTA:\n${data.answer}\n\n⏱️ ${data.processing_time.toFixed(
+              2
+            )}s\n📄 Documentos: ${data.document_count}\n📚 Fuentes: ${data.sources.length}`;
+            if (data.sources.length)
+              out += "\n\n📋 FUENTES:\n" + data.sources.map(
+                (s, i) => `${i + 1}. Página ${s.page}: ${s.content}`
+              ).join("\n");
+            showSuccess("queryResponse", out);
+          } else showError("queryResponse", data.detail);
+        } catch {
+          showError("queryResponse", "Error de conexión");
+        } finally {
+          loading.style.display = "none";
+        }
+      }
+
+      async function loadDocuments() {
+        try {
+          const res = await fetch(`${API_BASE}/documents`);
+          const docs = await res.json();
+          const list = document.getElementById("documentsList");
+          if (!docs.length)
+            return (list.innerHTML =
+              "<p>No hay documentos cargados todavía.</p>");
+          list.innerHTML = docs
+            .map(
+              (d) => `
+              <div class="card">
+                <h3>${d.filename}</h3>
+                <p><strong>ID:</strong> ${d.id.substring(0, 12)}...</p>
+                <p><strong>Páginas:</strong> ${d.pages}</p>
+                <p><strong>Chunks:</strong> ${d.chunks}</p>
+                <p><strong>Subido:</strong> ${new Date(
+                  d.upload_time
+                ).toLocaleString()}</p>
+                <p><strong>Estado:</strong> ✅ ${d.status}</p>
+                <button class="danger" onclick="deleteDocument('${d.id}')">🗑️ Eliminar</button>
+              </div>`
+            )
+            .join("");
+        } catch {
+          document.getElementById("documentsList").innerHTML =
+            "<p>Error al cargar documentos.</p>";
+        }
+      }
+
+      async function deleteDocument(id) {
+        if (!confirm("¿Eliminar este documento?")) return;
+        await fetch(`${API_BASE}/documents/${id}`, { method: "DELETE" });
+        loadDocuments();
+        checkHealth();
+      }
+
+      function showSuccess(id, msg) {
+        const el = document.getElementById(id);
+        el.className = "response";
+        el.textContent = msg;
+      }
+      function showError(id, msg) {
+        const el = document.getElementById(id);
+        el.className = "error";
+        el.textContent = msg;
+      }
+    </script>
+  </body>
+</html>
