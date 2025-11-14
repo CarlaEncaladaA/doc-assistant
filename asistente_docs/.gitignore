@@ -103,3 +103,9 @@ Desktop.ini
 # But keep demo/example files (uncomment if needed)
 # !manual.pdf
 # !example.pdf
+
+# ========================================
+# FRONTEND (REACT + VITE)
+# ========================================
+frontend-react/node_modules/
+frontend-react/dist/
