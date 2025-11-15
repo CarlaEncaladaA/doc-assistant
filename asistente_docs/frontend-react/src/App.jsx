@@ -1,16 +1,25 @@
+import { useState } from "react";
 import Sidebar from "./components/Sidebar";
-import QueryPanel from "./components/QueryPanel";
+import ChatPanel from "./components/ChatPanel";
 
 export default function App() {
+  const [messages, setMessages] = useState([]);
+
+  const addMessage = (msg) => {
+    setMessages((prev) => [...prev, msg]);
+  };
+
   return (
-    <div className="flex h-screen bg-gray-50">
-      {/* Sidebar */}
+    <div className="min-h-screen flex bg-[#121212] text-white">
+
+      {/* SIDEBAR IZQUIERDO*/}
       <Sidebar />
 
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-10">
-        <QueryPanel />
+      {/* CHAT PRINCIPAL */}
+      <main className="flex-1 flex flex-col h-screen overflow-hidden">
+        <ChatPanel messages={messages} addMessage={addMessage} />
       </main>
+
     </div>
   );
 }

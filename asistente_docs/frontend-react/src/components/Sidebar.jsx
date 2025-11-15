@@ -1,34 +1,26 @@
+import { Folder, UploadCloud, FileText, MessageCircle } from "lucide-react";
 import UploadDocument from "./UploadDocument";
 import DocumentsList from "./DocumentsList";
 
 export default function Sidebar() {
     return (
-        <aside className="w-80 h-full border-r bg-white p-6 overflow-y-auto space-y-6">
+        <div className="w-72 bg-[#161616] border-r border-white/10 p-6 hidden md:flex flex-col">
 
-        {/* Conexión Carpeta */}
-        <section className="bg-gray-100 border rounded-lg p-4">
-            <h2 className="text-lg font-semibold text-gray-800">
-            Conexión con carpeta de PDFs
+        <h1 className="text-xl font-semibold text-gray-200 mb-6">
+            Asistente
+        </h1>
+
+        {/* CHATS PREVIOS */}
+        <div className="backdrop-blur-lg bg-white/5 border border-white/10 rounded-2xl p-4 shadow-lg">
+            <h2 className="text-lg font-semibold flex items-center gap-2 text-gray-200 mb-2">
+            <span>💬</span> Chats Previos
             </h2>
-            <p className="text-sm text-gray-600 mt-1">
-            Funcionalidad pendiente de habilitar.
-            </p>
-        </section>
 
-        {/* Cargar Documento */}
-        <UploadDocument />
-
-        {/* Documentos Cargados */}
-        <DocumentsList />
-
-        {/* Chats Previos */}
-        <section className="bg-gray-100 border rounded-lg p-4">
-            <h2 className="text-lg font-semibold text-gray-800">Chats previos</h2>
-            <p className="text-sm text-gray-600 mt-1">
+            <p className="text-gray-400 text-sm">
             No existen chats registrados.
             </p>
-        </section>
+        </div>
 
-        </aside>
+        </div>
     );
 }
