@@ -2,25 +2,41 @@ import { Folder, UploadCloud, FileText, MessageCircle } from "lucide-react";
 import UploadDocument from "./UploadDocument";
 import DocumentsList from "./DocumentsList";
 
-export default function Sidebar() {
+export default function Sidebar({ theme }) {
     return (
-        <div className="w-72 bg-[#161616] border-r border-white/10 p-6 hidden md:flex flex-col">
+        <aside
+            className="
+                w-72 min-h-screen 
+                border-r 
+                bg-white dark:bg-[#111] 
+                text-black dark:text-gray-200
+                flex flex-col gap-6 
+                px-6 py-8
+                shadow-sm
+            "
+        >
+            <h1 className="text-3xl font-bold mb-2">
+                Asistente
+            </h1>
 
-        <h1 className="text-xl font-semibold text-gray-200 mb-6">
-            Asistente
-        </h1>
+            {/* Tarjeta de Chats Previos */}
+            <div
+                className="
+                    w-full p-5 rounded-2xl border
+                    bg-white dark:bg-[#1f1f1f]
+                    border-gray-200 dark:border-white/10
+                    shadow-sm
+                "
+            >
+                <h2 className="flex items-center gap-2 text-lg font-semibold 
+                                text-gray-800 dark:text-gray-100">
+                    💬 Chats Previos
+                </h2>
 
-        {/* CHATS PREVIOS */}
-        <div className="backdrop-blur-lg bg-white/5 border border-white/10 rounded-2xl p-4 shadow-lg">
-            <h2 className="text-lg font-semibold flex items-center gap-2 text-gray-200 mb-2">
-            <span>💬</span> Chats Previos
-            </h2>
-
-            <p className="text-gray-400 text-sm">
-            No existen chats registrados.
-            </p>
-        </div>
-
-        </div>
+                <p className="text-gray-500 dark:text-gray-400 mt-2">
+                    No existen chats registrados.
+                </p>
+            </div>
+        </aside>
     );
 }

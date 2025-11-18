@@ -1,25 +1,30 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Sidebar from "./components/Sidebar";
-import ChatPanel from "./components/ChatPanel";
+import Home from "./pages/Home";
 
 export default function App() {
-  const [messages, setMessages] = useState([]);
+  const [theme, setTheme] = useState("dark");
 
-  const addMessage = (msg) => {
-    setMessages((prev) => [...prev, msg]);
+  // Aplicar clase global dark/light
+  useEffect(() => {
+    if (theme === "dark") {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme(prev => (prev === "dark" ? "light" : "dark"));
   };
 
   return (
-    <div className="min-h-screen flex bg-[#121212] text-white">
+    <div className="min-h-screen flex bg-gray-100 dark:bg-[#0f0f0f] text-black dark:text-white">
+      <Sidebar theme={theme} />
 
-      {/* SIDEBAR IZQUIERDO*/}
-      <Sidebar />
-
-      {/* CHAT PRINCIPAL */}
-      <main className="flex-1 flex flex-col h-screen overflow-hidden">
-        <ChatPanel messages={messages} addMessage={addMessage} />
+      <main className="flex-1">
+        <Home theme={theme} onToggleTheme={toggleTheme} />
       </main>
-
     </div>
   );
 }

@@ -2,6 +2,30 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ================================================ */
+/* SISTEMA DE COLORES DEL MODELO (LIGHT/DARK MODES) */
+/* ================================================ */
+
+:root {
+    --bg: #f4f4f5;
+    --bg-soft: #ffffff;
+    --text: #1f1f1f;
+    --text-soft: #3f3f46;
+
+    --input-bg: #e5e7eb;
+    --border: #cfcfcf;
+}
+
+.dark {
+    --bg: #0d0d0d;
+    --bg-soft: #1a1a1a;
+    --text: #e5e5e5;
+    --text-soft: #b3b3b3;
+
+    --input-bg: #1f1f1f;
+    --border: #2a2a2a;
+}
+
 /* Animaciones suaves */
 * {
     transition: all 0.25s ease;
@@ -9,14 +33,14 @@
 
 /* Scroll elegante */
 ::-webkit-scrollbar {
-    width: 7px;
+    width: 8px;
 }
 ::-webkit-scrollbar-thumb {
-    background: #4b4b4b;
+    background: var(--border);
     border-radius: 10px;
 }
 
-@keyframes fadeSlide {
+/*@keyframes fadeSlide {
     from {
         opacity: 0;
         transform: translateY(8px);
@@ -25,17 +49,26 @@
         opacity: 1;
         transform: translateY(0);
     }
-}
-
-.animate-fadeSlide {
-    animation: fadeSlide 0.35s ease-out;
-}
+}*/
 
 @keyframes fadeIn {
     from { opacity: 0; }
     to { opacity: 1; }
 }
 
+@keyframes scaleIn {
+    from { opacity: 0; transform: scale(0.92); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+/*.animate-fadeSlide {
+    animation: fadeSlide 0.35s ease-out;
+}*/
+
 .animate-fadeIn {
-    animation: fadeIn 0.3s ease-out;
+    animation: fadeIn 0.25s ease-out forwards;
+}
+
+.animate-scaleIn {
+    animation: scaleIn 0.25s ease-out forwards;
 }

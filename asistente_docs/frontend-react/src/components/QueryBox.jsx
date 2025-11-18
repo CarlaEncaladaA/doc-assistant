@@ -1,155 +1,145 @@
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { Plus, Send } from "lucide-react";
 import UploadDocument from "./UploadDocument";
+import ModalPDF from "./ModalPDF";
 
 const API_BASE = "http://localhost:8000";
 
-export default function QueryBox() {
+export default function QueryBox({ onSend }) {
     const [question, setQuestion] = useState("");
-    const [messages, setMessages] = useState([]);
-    const [isLoading, setIsLoading] = useState(false);
     const [showUpload, setShowUpload] = useState(false);
-    const scrollRef = useRef(null);
+    const [loading, setLoading] = useState(false);
 
-    const sendQuestion = async (e) => {
+    const send = async (e) => {
         e?.preventDefault();
-
         if (!question.trim()) return;
 
-        const userMsg = {
-        id: Date.now(),
-        role: "user",
-        content: question,
-        };
+        onSend({ type: "user", text: question });
 
-        setMessages((prev) => [...prev, userMsg]);
+        const msg = question;
         setQuestion("");
-        setIsLoading(true);
+        setLoading(true);
 
         try {
-        const res = await fetch(`${API_BASE}/query`, {
+            const res = await fetch(`${API_BASE}/query`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ question: msg }),
+            });
+
+            const data = await res.json();
+
+            if (res.ok) {
+                onSend({ type: "ai", text: data.answer });
+            } else {
+                onSend({ type: "error", text: data.error });
+            }
+        } catch {
+            onSend({ type: "error", text: "No se pudo conectar al servidor" });
+        }
+
+        setLoading(false);
+    };
+
+    const uploadPDF = async (file) => {
+        if (!file) return;
+
+        onSend({ type: "document", text: file.name });
+
+        const formData = new FormData();
+        formData.append("file", file);
+
+        setLoading(true);
+
+        const res = await fetch(`${API_BASE}/upload`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ question }),
+            body: formData,
         });
 
         const data = await res.json();
 
-        const assistantMsg = {
-            id: Date.now() + 1,
-            role: "assistant",
-            content: data.answer || "No hay respuesta disponible.",
-        };
-
-        setMessages((prev) => [...prev, assistantMsg]);
-        } catch (err) {
-        setMessages((prev) => [
-            ...prev,
-            {
-            id: Date.now() + 2,
-            role: "assistant",
-            content: "Error procesando la consulta.",
-            },
-        ]);
+        if (res.ok) {
+            onSend({ type: "ai", text: `Documento "${file.name}" cargado.` });
+        } else {
+            onSend({ type: "error", text: "Error al subir PDF" });
         }
-        setIsLoading(false);
+
+        setLoading(false);
+        setShowUpload(false);
     };
 
-    useEffect(() => {
-        if (scrollRef.current) {
-        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-        }
-    }, [messages, isLoading]);
-
     return (
-        <div className="w-full max-w-3xl flex flex-col gap-6">
+        <>
+            {/* ======================== */}
+            {/*   QUERY BOX             */}
+            {/* ======================== */}
+            <form
+                onSubmit={send}
+                className="
+                    w-full flex items-center gap-3 px-4 py-3 
+                    rounded-full shadow-xl backdrop-blur-lg relative
 
-        {/* TITULO TIPO COPILOT */}
-        <h1 className="text-3xl font-semibold text-gray-200 mt-6">
-            ¡Hola! ¿En qué debemos profundizar hoy?
-        </h1>
-
-        {/* AREA DE MENSAJES */}
-        <div
-            ref={scrollRef}
-            className="min-h-[350px] max-h-[60vh] overflow-y-auto rounded-2xl p-4 bg-[#1a1a1a] border border-[#232323] shadow-xl space-y-4"
-        >
-            {messages.length === 0 && (
-            <p className="text-gray-500 text-sm">
-                Puedes hacer una consulta o agregar un PDF con el botón “+”
-            </p>
-            )}
-
-            {messages.map((msg) => (
-            <div
-                key={msg.id}
-                className={`flex ${
-                msg.role === "user" ? "justify-end" : "justify-start"
-                }`}
+                    bg-white text-gray-900 border border-gray-300
+                    dark:bg-[#1a1a1a] dark:text-gray-200 dark:border-[#2a2a2a]
+                "
             >
-                <div
-                className={`px-4 py-3 rounded-2xl max-w-[75%] text-sm shadow-lg backdrop-blur-sm border
-                    ${
-                    msg.role === "user"
-                        ? "bg-[#2a2a2a] border-[#3a3a3a] text-gray-100"
-                        : "bg-[#1f1f1f] border-[#2a2a2a] text-gray-300"
-                    }`}
+                <button
+                    type="button"
+                    onClick={() => setShowUpload(true)}
+                    className="
+                        w-8 h-8 flex items-center justify-center rounded-full 
+                        border border-gray-400/40 dark:border-[#2e2e2e]
+                        hover:bg-gray-200 dark:hover:bg-[#2a2a2a] transition
+                    "
                 >
-                {msg.content}
-                </div>
-            </div>
-            ))}
+                    <Plus size={18} />
+                </button>
 
-            {isLoading && (
-            <div className="flex justify-start">
-                <div className="px-4 py-3 rounded-2xl bg-[#1f1f1f] border border-[#2a2a2a] text-gray-400 text-sm shadow-lg">
-                Procesando…
-                </div>
-            </div>
-            )}
-        </div>
+                <input
+                    type="text"
+                    className="
+                        flex-1 bg-transparent outline-none 
+                        text-gray-900 dark:text-gray-200 placeholder-gray-500
+                    "
+                    placeholder={loading ? "Procesando..." : "Escribe tu mensaje aquí..."}
+                    disabled={loading}
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                />
 
-        {/* INPUT INFERIOR TIPO COPILOT */}
-        <form
-            onSubmit={sendQuestion}
-            className="flex items-center gap-3 px-4 py-3 bg-[#1a1a1a] border border-[#2a2a2a] rounded-full shadow-xl backdrop-blur-lg relative"
-        >
-            {/* BOTÓN + */}
-            <div className="relative">
-            <button
-                type="button"
-                onClick={() => setShowUpload((prev) => !prev)}
-                className="w-8 h-8 flex items-center justify-center rounded-full border border-[#2e2e2e] hover:bg-[#2a2a2a] transition-colors"
-            >
-                <Plus size={18} />
-            </button>
+                <button
+                    type="submit"
+                    disabled={!question.trim() || loading}
+                    className="
+                        w-10 h-10 flex items-center justify-center rounded-full 
+                        bg-white dark:bg-[#333]
+                        text-black dark:text-white
+                        hover:bg-gray-200 dark:hover:bg-[#444]
+                        transition active:scale-95
+                        disabled:bg-gray-400 disabled:cursor-not-allowed
+                    "
+                >
+                    <Send size={16} />
+                </button>
+            </form>
 
-            {showUpload && (
-                <div className="absolute bottom-12 left-0 w-72 bg-[#151515] border border-[#2a2a2a] rounded-xl shadow-2xl p-3 z-50">
-                <p className="text-xs text-gray-400 mb-2">Agregar PDF</p>
-                <UploadDocument />
-                </div>
-            )}
-            </div>
+            {/* ======================== */}
+            {/*   MODAL PDF (PORTAL)    */}
+            {/* ======================== */}
+            <ModalPDF open={showUpload} onClose={() => setShowUpload(false)}>
+                <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
+                    📄 Cargar PDF
+                </h2>
 
-            {/* INPUT */}
-            <input
-            type="text"
-            className="flex-1 bg-transparent outline-none text-gray-200 placeholder-gray-500 text-sm"
-            placeholder="Escribe tu mensaje aquí..."
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            />
+                <UploadDocument onUploaded={uploadPDF} />
 
-            {/* BOTÓN CONSULTAR */}
-            <button
-            type="submit"
-            disabled={isLoading || !question.trim()}
-            className="px-4 py-1.5 rounded-full bg-white text-black text-sm hover:bg-gray-200 active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-            <Send size={16} />
-            </button>
-        </form>
-        </div>
+                {loading && (
+                    <div className="mt-4 flex items-center gap-3 text-sm text-gray-600 dark:text-gray-400">
+                        <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                        Procesando documento...
+                    </div>
+                )}
+            </ModalPDF>
+        </>
     );
 }

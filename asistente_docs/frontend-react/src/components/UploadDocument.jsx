@@ -1,57 +1,50 @@
 import { useState } from "react";
 
-const API_BASE = "http://localhost:8000";
+export default function UploadDocument({ onUploaded }) {
+    const [selectedFile, setSelectedFile] = useState(null);
 
-export default function UploadDocument() {
-    const [file, setFile] = useState(null);
-    const [message, setMessage] = useState("");
+    const handleSelect = (e) => {
+        const file = e.target.files?.[0];
+        setSelectedFile(file || null); // Solo guarda el archivo, NO lo sube
+    };
 
-    const upload = async () => {
-        if (!file) {
-        setMessage("Por favor selecciona un PDF");
-        return;
-        }
-
-    const formData = new FormData();
-    formData.append("file", file);
-
-    setMessage("Procesando documento...");
-
-    const res = await fetch(`${API_BASE}/upload`, {
-        method: "POST",
-        body: formData,
-    });
-
-    const data = await res.json();
-
-    if (res.ok) {
-        setMessage(`📄 ${data.filename} cargado con éxito`);
-    } else {
-        setMessage("⚠️ Error al cargar");
-    }
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        if (!selectedFile) return;
+        onUploaded(selectedFile); // Aquí recién sube
     };
 
     return (
-    <section className="bg-white p-6 rounded-xl shadow border mb-6">
-        <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-            📤 Cargar Documento PDF
-        </h2>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
 
-        <input
-            type="file"
-            accept="application/pdf"
-            className="block w-full mb-4"
-            onChange={(e) => setFile(e.target.files[0])}
-        />
+            {/* INPUT ARCHIVO */}
+            <input
+                type="file"
+                accept="application/pdf"
+                onChange={handleSelect}
+                className="
+                    w-full rounded-md px-3 py-2 text-sm
+                    bg-white text-gray-900 
+                    border border-gray-300
 
-        <button
-            onClick={upload}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-        >
-            Cargar Documento
-        </button>
+                    dark:bg-[#2a2a2a] dark:text-gray-200
+                    dark:border-[#444]
+                "
+            />
 
-        {message && <p className="mt-3 text-gray-700">{message}</p>}
-        </section>
+            {/* BOTÓN CARGAR */}
+            <button
+                type="submit"
+                disabled={!selectedFile}
+                className="
+                    w-full px-4 py-2 rounded-md text-white text-sm
+                    bg-blue-600 hover:bg-blue-700 transition
+
+                    disabled:bg-gray-400 disabled:cursor-not-allowed
+                "
+            >
+                Cargar Documento
+            </button>
+        </form>
     );
 }
