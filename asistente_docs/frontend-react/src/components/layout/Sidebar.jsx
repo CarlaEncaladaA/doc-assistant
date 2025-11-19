@@ -1,6 +1,4 @@
 import { Folder, UploadCloud, FileText, MessageCircle } from "lucide-react";
-import UploadDocument from "./UploadDocument";
-import DocumentsList from "./DocumentsList";
 
 export default function Sidebar({ theme }) {
     return (

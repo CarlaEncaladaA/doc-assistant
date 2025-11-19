@@ -12,6 +12,7 @@ from langchain.chains import RetrievalQA
 
 from ..core import settings, DocumentProcessor, VectorStoreManager
 from ..models import LocalAPILLM, QueryRequest, QueryResponse, UploadResponse, DocumentInfo, HealthResponse
+from ..core.chat_manager import ChatManager
 
 router = APIRouter()
 
@@ -19,6 +20,7 @@ router = APIRouter()
 document_processor = DocumentProcessor()
 vector_store_manager = VectorStoreManager()
 llm = LocalAPILLM()
+chat_manager = ChatManager()
 
 def get_qa_chain(retriever):
     """Get or create QA chain with the provided retriever"""
@@ -195,6 +197,157 @@ async def delete_document(doc_id: str):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error eliminando documento: {str(e)}")
+
+@router.post("/chats", response_model=dict)
+async def create_chat():
+    """Create a new chat session."""
+    chat_id = chat_manager.create_chat()
+    return {"chat_id": chat_id}
+
+@router.get("/chats", response_model=list)
+async def list_chats():
+    """List all chat sessions."""
+    return chat_manager.list_chats()
+
+@router.get("/chats/{chat_id}", response_model=dict)
+async def get_chat(chat_id: str):
+    """Get chat details including messages and associated documents."""
+    chat = chat_manager.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat no encontrado")
+    return chat
+
+@router.delete("/chats/{chat_id}", response_model=dict)
+async def delete_chat(chat_id: str):
+    """Delete a chat session."""
+    ok = chat_manager.delete_chat(chat_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Chat no encontrado")
+    return {"message": f"Chat {chat_id} eliminado"}
+
+@router.post("/chats/{chat_id}/upload", response_model=UploadResponse)
+async def upload_document_to_chat(chat_id: str, file: UploadFile = File(...)):
+    """Upload a PDF and associate it with a chat."""
+    chat = chat_manager.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat no encontrado")
+
+    # Reutilizar tu lógica actual de /upload:
+    start_time = time.time()
+
+    if not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=400, detail="Solo se permiten archivos PDF")
+
+    try:
+        temp_path = settings.UPLOAD_DIR / file.filename
+        with open(temp_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        doc_id, processed_docs = document_processor.process_pdf(temp_path)
+
+        exists = vector_store_manager.document_exists(doc_id)
+
+        if not exists:
+            vector_store_manager.create_vector_store(doc_id, processed_docs, file.filename)
+
+        # Renombrar archivo con ID
+        final_path = settings.UPLOAD_DIR / f"{doc_id}_{file.filename}"
+        if temp_path != final_path:
+            temp_path.rename(final_path)
+
+        # Asociar al chat
+        chat_manager.add_document_to_chat(chat_id, doc_id)
+
+        processing_time = time.time() - start_time
+
+        return UploadResponse(
+            message="Documento cargado y asociado al chat",
+            document_id=doc_id,
+            filename=file.filename,
+            chunks_created=len(processed_docs),
+            processing_time=processing_time
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.post("/chats/{chat_id}/query", response_model=QueryResponse)
+async def query_chat(chat_id: str, request: QueryRequest):
+    """Query the documents associated with a chat."""
+    chat = chat_manager.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat no encontrado")
+
+    doc_ids = chat_manager.get_documents_for_chat(chat_id)
+    if not doc_ids:
+        raise HTTPException(status_code=400, detail="No hay documentos asociados al chat")
+
+    start_time = time.time()
+
+    try:
+        # Cargar FAISS combiado
+        vector_store = vector_store_manager.get_combined_vector_store(doc_ids)
+
+        if vector_store is None:
+            raise HTTPException(status_code=500, detail="Error cargando FAISS")
+
+        retriever = vector_store.as_retriever(search_kwargs={"k": 4})
+        qa = get_qa_chain(retriever)
+
+        result = qa.invoke({"query": request.question})
+        answer = result.get("result", "")
+        source_docs = result.get("source_documents", [])
+
+        sources = []
+        for doc in source_docs:
+            if hasattr(doc, "metadata") and "source" in doc.metadata:
+                sources.append(Path(doc.metadata["source"]).name)
+
+        processing_time = time.time() - start_time
+
+        # Guardar mensaje usuario y respuesta en el chat
+        chat_manager.add_message(chat_id, {"type": "user", "text": request.question})
+        chat_manager.add_message(chat_id, {"type": "ai", "text": answer})
+
+        return QueryResponse(
+            answer=answer,
+            sources=list(set(sources)),
+            doc_count=len(doc_ids),
+            processing_time=processing_time
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.delete("/chats/{chat_id}/documents/{doc_id}", response_model=dict)
+async def delete_chat_document(chat_id: str, doc_id: str):
+    """Delete a document completely (PDF + FAISS + metadata) and remove it from the chat."""
+    chat = chat_manager.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat no encontrado")
+
+    # 1) Verificar que el documento esté asociado al chat
+    doc_ids = chat_manager.get_documents_for_chat(chat_id)
+    if doc_id not in doc_ids:
+        raise HTTPException(status_code=404, detail="Documento no está asociado a este chat")
+
+    # 2) Eliminar vector store (FAISS)
+    try:
+        vector_store_manager.delete_vector_store(doc_id)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"No se pudo eliminar FAISS: {e}")
+
+    # 3) Eliminar archivo PDF físico
+    try:
+        for file_path in settings.UPLOAD_DIR.glob(f"{doc_id}_*"):
+            file_path.unlink()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"No se pudo eliminar archivo PDF: {e}")
+
+    # 4) Quitar referencia del chat
+    chat_manager.remove_document_from_chat(chat_id, doc_id)
+
+    return {"message": f"Documento {doc_id} eliminado completamente."}
 
 @router.get("/health", response_model=HealthResponse)
 async def health_check():

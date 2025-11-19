@@ -26,12 +26,21 @@
     --border: #2a2a2a;
 }
 
-/* Animaciones suaves */
+/* ======================== */
+/* TRANSICIONES MÁS LIGERAS */
+/* ======================== */
+
 * {
-    transition: all 0.25s ease;
+    transition:
+        background-color 0.25s ease,
+        color 0.25s ease,
+        border-color 0.25s ease;
 }
 
-/* Scroll elegante */
+/* =============== */
+/* SCROLL ELEGANTE */
+/* =============== */
+
 ::-webkit-scrollbar {
     width: 8px;
 }
@@ -40,20 +49,13 @@
     border-radius: 10px;
 }
 
-/*@keyframes fadeSlide {
-    from {
-        opacity: 0;
-        transform: translateY(8px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}*/
+/* ========== */
+/* ANIMACIONES */
+/* ========== */
 
 @keyframes fadeIn {
-    from { opacity: 0; }
-    to { opacity: 1; }
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes scaleIn {
@@ -61,9 +63,46 @@
     to { opacity: 1; transform: scale(1); }
 }
 
-/*.animate-fadeSlide {
-    animation: fadeSlide 0.35s ease-out;
-}*/
+@keyframes fadeInGlass {
+    0% {
+        opacity: 0;
+        transform: translateY(10px) scale(0.95);
+        filter: blur(4px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        filter: blur(0);
+    }
+}
+
+/* === Animación entrada tipo VisionOS === */
+@keyframes toastFadeIn {
+    0% {
+        opacity: 0;
+        transform: translateY(12px) scale(0.96);
+        filter: blur(6px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        filter: blur(0);
+    }
+}
+
+/* === Animación salida suave === */
+@keyframes toastFadeOut {
+    0% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        filter: blur(0);
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(12px) scale(0.96);
+        filter: blur(6px);
+    }
+}
 
 .animate-fadeIn {
     animation: fadeIn 0.25s ease-out forwards;
@@ -71,4 +110,16 @@
 
 .animate-scaleIn {
     animation: scaleIn 0.25s ease-out forwards;
+}
+
+.animate-fadeInGlass {
+    animation: fadeInGlass 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.toast-enter {
+    animation: toastFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.toast-exit {
+    animation: toastFadeOut 0.40s ease-in forwards;
 }

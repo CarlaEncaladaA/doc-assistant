@@ -1,9 +1,18 @@
 import { useState, useEffect } from "react";
-import Sidebar from "./components/Sidebar";
+import Sidebar from "./components/layout/Sidebar";
 import Home from "./pages/Home";
 
 export default function App() {
-  const [theme, setTheme] = useState("dark");
+  // Detectar tema guardado o usar tema del sistema
+  const getInitialTheme = () => {
+    const saved = localStorage.getItem("theme");
+    if (saved) return saved;
+
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    return prefersDark ? "dark" : "light";
+  };
+
+  const [theme, setTheme] = useState(getInitialTheme);
 
   // Aplicar clase global dark/light
   useEffect(() => {
@@ -12,6 +21,9 @@ export default function App() {
     } else {
       document.documentElement.classList.remove("dark");
     }
+
+    // Guardar preferencia
+    localStorage.setItem("theme", theme);
   }, [theme]);
 
   const toggleTheme = () => {

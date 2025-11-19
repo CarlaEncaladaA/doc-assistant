@@ -1,8 +1,8 @@
 export default function ChatMessage({ type, text }) {
-  const isUser = type === "user";
-  const isDocument = type === "document";
-  const isError = type === "error";
-  const isAI = type === "ai";
+    const isUser = type === "user";
+    const isDocument = type === "document";
+    const isError = type === "error";
+    const isAI = type === "ai";
 
   // 📌 Mensaje del usuario → burbuja derecha
     if (isUser) {
