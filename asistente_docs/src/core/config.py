@@ -11,11 +11,14 @@ os.environ['TOKENIZERS_PARALLELISM'] = 'false'
 class Settings:
     """Application settings and configuration"""
 
-    # API Configuration
-    LOCAL_API_URL: str = "http://localhost:11434/api/chat"
+    # URL del servidor remoto de Ollama (SOLUCIÓN DEL ERROR 405)
+    LOCAL_API_URL: str = "http://172.18.77.220:11500/api/generate"
+
+    # Modelos disponibles
     #DEFAULT_MODEL: str = "gpt-oss:20b"
     #DEFAULT_MODEL: str = "deepseek-r1:8b"
-    DEFAULT_MODEL: str = "gemma3:4b"
+    #DEFAULT_MODEL: str = "gemma3:4b"
+    DEFAULT_MODEL: str = "gemma3:12b"
 
     # Server Configuration
     API_HOST: str = "localhost"
@@ -36,18 +39,15 @@ class Settings:
     # LLM Configuration
     LLM_TEMPERATURE: float = 0.1
     LLM_MAX_TOKENS: int = 1500
-    #LLM_TIMEOUT: float = 60.0
     LLM_TIMEOUT: float = 300.0  # hasta 5 minutos para modelos grandes
 
     @classmethod
     def create_directories(cls) -> None:
-        """Create necessary directories if they don't exist"""
         for dir_path in [cls.UPLOAD_DIR, cls.VECTOR_DB_DIR, cls.CACHE_DIR]:
             dir_path.mkdir(parents=True, exist_ok=True)
 
     @classmethod
     def get_settings_dict(cls) -> Dict[str, Any]:
-        """Get all settings as a dictionary"""
         return {
             key: getattr(cls, key)
             for key in dir(cls)
@@ -56,6 +56,4 @@ class Settings:
 
 # Global settings instance
 settings = Settings()
-
-# Create directories on import
 settings.create_directories()

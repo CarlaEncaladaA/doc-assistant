@@ -5,8 +5,11 @@ import Home from "./pages/Home";
 export default function App() {
   // Detectar tema guardado o usar tema del sistema
   const getInitialTheme = () => {
-    const saved = localStorage.getItem("theme");
-    if (saved) return saved;
+    /*const saved = localStorage.getItem("theme");
+    if (saved) return saved;*/
+    localStorage.removeItem("theme");
+    // Siempre iniciar en modo claro
+    return "light";
 
     const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     return prefersDark ? "dark" : "light";

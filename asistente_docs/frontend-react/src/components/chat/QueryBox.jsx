@@ -3,7 +3,8 @@ import { Plus, Send } from "lucide-react";
 import UploadDocument from "../documents/UploadDocument";
 import ModalPDF from "../documents/ModalPDF";
 
-const API_BASE = "http://localhost:8000";
+/*const API_BASE = "http://localhost:8000";*/
+const API_BASE = import.meta.env.VITE_API_URL;
 
 export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated }) {
     const [question, setQuestion] = useState("");

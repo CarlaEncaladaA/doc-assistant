@@ -6,7 +6,8 @@ import ChatTransitionWrapper from "../components/chat/ChatTransitionWrapper";
 import DocumentsModal from "../components/documents/DocumentsModal";
 import { Settings } from "lucide-react";
 
-const API_BASE = "http://localhost:8000";
+/*const API_BASE = "http://localhost:8000";*/
+const API_BASE = import.meta.env.VITE_API_URL;
 
 export default function Home({ theme, onToggleTheme }) {
     const [messages, setMessages] = useState([]);
@@ -27,12 +28,15 @@ export default function Home({ theme, onToggleTheme }) {
 
     // Crear o recuperar chat
     useEffect(() => {
-        const existing = localStorage.getItem("chatId");
+        /*const existing = localStorage.getItem("chatId");
         if (existing) {
             setChatId(existing);
             setIsCreatingChat(false);
             return;
-        }
+        }*/
+       // Siempre iniciar un chat nuevo
+        localStorage.removeItem("chatId");
+
 
         const createChat = async () => {
             try {

@@ -3,6 +3,7 @@ API route handlers for the Document Assistant
 """
 import time
 import shutil
+import uuid
 from pathlib import Path
 from typing import List
 
@@ -54,45 +55,63 @@ async def root():
 
 @router.post("/upload", response_model=UploadResponse)
 async def upload_document(file: UploadFile = File(...)):
-    """Upload and process a PDF document"""
+    """Upload and process a PDF document (global)."""
     start_time = time.time()
 
     # Validate file type
-    if not file.filename.lower().endswith('.pdf'):
+    if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Solo se permiten archivos PDF")
 
     try:
-        # Save uploaded file temporarily
-        temp_file_path = settings.UPLOAD_DIR / file.filename
-        with open(temp_file_path, "wb") as buffer:
+        # =============================
+        # 1) GUARDAR ARCHIVO TEMPORAL ÚNICO
+        # =============================
+        temp_filename = f"temp_{uuid.uuid4().hex}.pdf"
+        temp_path = settings.UPLOAD_DIR / temp_filename
+
+        with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
-        # Process the document
-        doc_id, processed_docs = document_processor.process_pdf(temp_file_path)
+        # =============================
+        # 2) PROCESAR PDF (obtiene doc_id)
+        # =============================
+        doc_id, processed_docs = document_processor.process_pdf(temp_path)
 
-        # Check if already processed
+        # Si ya estaba procesado, no creamos FAISS nuevamente
         if vector_store_manager.document_exists(doc_id):
+            # Borrar archivo temporal
+            if temp_path.exists():
+                temp_path.unlink()
+
             processing_time = time.time() - start_time
             return UploadResponse(
-                message=f"Documento ya existe en la base de datos",
+                message="Documento ya existe en la base de datos",
                 document_id=doc_id,
                 filename=file.filename,
-                chunks_created=len(processed_docs),
+                chunks_created=0,
                 processing_time=processing_time
             )
 
-        # Create vector store
+        # =============================
+        # 3) CREAR VECTOR STORE
+        # =============================
         vector_store_manager.create_vector_store(doc_id, processed_docs, file.filename)
 
-        # Save the original file with doc_id prefix
-        final_file_path = settings.UPLOAD_DIR / f"{doc_id}_{file.filename}"
-        if temp_file_path != final_file_path:
-            temp_file_path.rename(final_file_path)
+        # =============================
+        # 4) MOVER ARCHIVO FINAL
+        # =============================
+        final_path = settings.UPLOAD_DIR / f"{doc_id}_{file.filename}"
+
+        # Si existe, eliminarlo (evita WinError 183)
+        if final_path.exists():
+            final_path.unlink()
+
+        temp_path.rename(final_path)
 
         processing_time = time.time() - start_time
 
         return UploadResponse(
-            message=f"Documento procesado exitosamente",
+            message="Documento procesado exitosamente",
             document_id=doc_id,
             filename=file.filename,
             chunks_created=len(processed_docs),
@@ -100,9 +119,9 @@ async def upload_document(file: UploadFile = File(...)):
         )
 
     except Exception as e:
-        # Clean up on error
-        if temp_file_path.exists():
-            temp_file_path.unlink()
+        # Limpieza en caso de error
+        if "temp_path" in locals() and temp_path.exists():
+            temp_path.unlink()
         raise HTTPException(status_code=500, detail=f"Error procesando documento: {str(e)}")
 
 @router.post("/query", response_model=QueryResponse)
@@ -232,30 +251,45 @@ async def upload_document_to_chat(chat_id: str, file: UploadFile = File(...)):
     if not chat:
         raise HTTPException(status_code=404, detail="Chat no encontrado")
 
-    # Reutilizar tu lógica actual de /upload:
     start_time = time.time()
 
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Solo se permiten archivos PDF")
 
     try:
-        temp_path = settings.UPLOAD_DIR / file.filename
+        # =============================
+        # 1) GUARDAR ARCHIVO TEMPORAL ÚNICO
+        # =============================
+        temp_filename = f"temp_{uuid.uuid4().hex}.pdf"
+        temp_path = settings.UPLOAD_DIR / temp_filename
+
         with open(temp_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
+        # =============================
+        # 2) PROCESAR PDF → obtiene doc_id
+        # =============================
         doc_id, processed_docs = document_processor.process_pdf(temp_path)
 
-        exists = vector_store_manager.document_exists(doc_id)
-
-        if not exists:
+        # =============================
+        # 3) CREAR VECTOR STORE (solo si es nuevo)
+        # =============================
+        if not vector_store_manager.document_exists(doc_id):
             vector_store_manager.create_vector_store(doc_id, processed_docs, file.filename)
 
-        # Renombrar archivo con ID
+        # =============================
+        # 4) MOVER ARCHIVO FINAL
+        # =============================
         final_path = settings.UPLOAD_DIR / f"{doc_id}_{file.filename}"
-        if temp_path != final_path:
-            temp_path.rename(final_path)
 
-        # Asociar al chat
+        if final_path.exists():
+            final_path.unlink()
+
+        temp_path.rename(final_path)
+
+        # =============================
+        # 5) ASOCIAR DOCUMENTO AL CHAT
+        # =============================
         chat_manager.add_document_to_chat(chat_id, doc_id)
 
         processing_time = time.time() - start_time
@@ -269,6 +303,8 @@ async def upload_document_to_chat(chat_id: str, file: UploadFile = File(...)):
         )
 
     except Exception as e:
+        if "temp_path" in locals() and temp_path.exists():
+            temp_path.unlink()
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/chats/{chat_id}/query", response_model=QueryResponse)
