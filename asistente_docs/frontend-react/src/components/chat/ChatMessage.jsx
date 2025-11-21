@@ -4,47 +4,85 @@ export default function ChatMessage({ type, text }) {
     const isError = type === "error";
     const isAI = type === "ai";
 
-  // 📌 Mensaje del usuario → burbuja derecha
+    // ============================
+    // 📌 MENSAJE DEL USUARIO
+    // ============================
     if (isUser) {
         return (
-        <div className="flex justify-end mb-3 px-4">
-            <div className="bg-[#2a2a2a] text-white px-4 py-2 rounded-2xl shadow-lg max-w-[55%]">
-            {text}
+            <div className="flex justify-end mb-3 px-4">
+                <div
+                    className="px-4 py-2 rounded-2xl max-w-[55%]"
+                    style={{
+                        background: "var(--bubble-user)",
+                        color: "var(--bubble-user-text)",
+                        boxShadow: "var(--shadow-soft)",
+                    }}
+                >
+                    {text}
+                </div>
             </div>
-        </div>
         );
     }
 
-    // 📌 Documento cargado → burbuja izquierda semi-transparente
+    // ============================
+    // 📄 DOCUMENTO CARGADO
+    // ============================
     if (isDocument) {
         return (
-        <div className="flex justify-start mb-3 px-4">
-            <div className="bg-white/10 backdrop-blur-md text-gray-200 px-4 py-2 rounded-2xl border border-white/10 max-w-[60%]">
-            📄 {text}
+            <div className="flex justify-start mb-3 px-4">
+                <div
+                    className="px-4 py-2 rounded-2xl max-w-[60%] backdrop-blur-md"
+                    style={{
+                        background: "var(--bubble-doc)",
+                        color: "var(--bubble-doc-text)",
+                        border: "1px solid var(--border-soft)",
+                        boxShadow: "var(--shadow-soft)",
+                    }}
+                >
+                    📄 {text}
+                </div>
             </div>
-        </div>
         );
     }
 
-    // 📌 Error → mini tarjeta
+    // ============================
+    // ❌ ERROR
+    // ============================
     if (isError) {
         return (
-        <div className="flex justify-start mb-4 px-4">
-            <div className="bg-[#3a1f1f] border border-red-700/40 text-red-300 px-4 py-2 rounded-xl shadow max-w-[70%]">
-            ❌ {text}
+            <div className="flex justify-start mb-4 px-4">
+                <div
+                    className="px-4 py-2 rounded-xl max-w-[70%]"
+                    style={{
+                        background: "var(--bubble-error)",
+                        color: "var(--bubble-error-text)",
+                        border: "1px solid var(--border-soft)",
+                        boxShadow: "var(--shadow-soft)",
+                    }}
+                >
+                    ❌ {text}
+                </div>
             </div>
-        </div>
         );
     }
 
-    // 📌 Respuesta del modelo → sin burbuja
+    // ============================
+    // 🤖 RESPUESTA DEL MODELO
+    // ============================
     if (isAI) {
         return (
-        <div className="flex justify-start mb-6 px-4">
-            <p className="text-gray-300 leading-relaxed max-w-[75%]">
-            {text}
-            </p>
-        </div>
+            <div className="flex justify-start mb-6 px-4">
+                <p
+                    className="leading-relaxed max-w-[75%]"
+                    style={{
+                        color: "var(--ai-text)",
+                        lineHeight: "1.55",
+                        fontSize: "0.97rem",
+                    }}
+                >
+                    {text}
+                </p>
+            </div>
         );
     }
 

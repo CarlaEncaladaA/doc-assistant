@@ -9,7 +9,8 @@ from langchain.callbacks.manager import CallbackManagerForLLMRun
 
 from ..core.config import settings
 
-USE_STREAM = False   # streaming opcional
+# Cambia esto si quieres usar streaming real
+USE_STREAM = False   # Puedes poner True cuando quieras probar streaming
 
 
 class LocalAPILLM(LLM):
@@ -24,6 +25,9 @@ class LocalAPILLM(LLM):
     def _llm_type(self) -> str:
         return "local_api"
 
+    # ======================================================================
+    #  MÉTODO PRINCIPAL
+    # ======================================================================
     def _call(
         self,
         prompt: str,
@@ -31,16 +35,22 @@ class LocalAPILLM(LLM):
         run_manager: Optional[CallbackManagerForLLMRun] = None,
         **kwargs: Any,
     ) -> str:
+        """
+        Call to /api/generate (Ollama)
+        Compatible con servidor local o servidor remoto.
+        """
 
-        # SISTEMA EN ESPAÑOL (siempre)
+        # ------------------------------------------------------
+        # Prompt en español, conciso, sin markdown
+        # ------------------------------------------------------
         formatted_prompt = (
-            "### INSTRUCCIONES ###\n"
-            "Responde SIEMPRE en español latino.\n"
-            "Evita inglés completamente.\n"
-            "Sé preciso, claro y profesional.\n\n"
-            "### MENSAJE DEL USUARIO ###\n"
+            "Responde SIEMPRE en español latino neutro.\n"
+            "Da respuestas claras, bien estructuradas y concisas.\n"
+            "No uses formato markdown (no asteriscos, no títulos, no código).\n"
+            "Limita tu respuesta a un máximo de 10 líneas.\n\n"
+            "Mensaje del usuario:\n"
             f"{prompt}\n\n"
-            "### RESPUESTA EN ESPAÑOL LATINO ###\n"
+            "Respuesta del asistente en español (sin markdown):\n"
         )
 
         payload = {
@@ -49,6 +59,9 @@ class LocalAPILLM(LLM):
             "stream": USE_STREAM
         }
 
+        # ------------------------------------------------------
+        # Timeout según la configuración
+        # ------------------------------------------------------
         timeout = httpx.Timeout(
             connect=settings.LLM_TIMEOUT,
             read=settings.LLM_TIMEOUT,
@@ -56,6 +69,9 @@ class LocalAPILLM(LLM):
             pool=settings.LLM_TIMEOUT,
         )
 
+        # ------------------------------------------------------
+        # 3) Realizar la petición
+        # ------------------------------------------------------
         try:
             with httpx.Client(timeout=timeout) as client:
 
@@ -67,16 +83,21 @@ class LocalAPILLM(LLM):
                     json=payload,
                     headers={"Content-Type": "application/json"},
                 )
-
                 response.raise_for_status()
 
                 data = response.json()
-                return data.get("response", "").strip()
+                text = data.get("response", "").strip()
+
+                # Limpieza básica de markdown
+                for md_token in ["**", "*", "###", "##", "#", "`"]:
+                    text = text.replace(md_token, "")
+
+                return text.strip()
 
         except httpx.ReadTimeout:
             return "❌ Error: El modelo de Ollama tardó demasiado en responder."
         except httpx.ConnectTimeout:
-            return f"❌ Error: No hay comunicación con Ollama en {self.api_url}"
+            return f"❌ Error: Ollama no responde en {self.api_url}"
         except httpx.HTTPStatusError as e:
             return f"❌ Error HTTP {e.response.status_code}: {e.response.text[:300]}"
         except httpx.RequestError as e:
@@ -84,7 +105,13 @@ class LocalAPILLM(LLM):
         except Exception as e:
             return f"❌ Error inesperado en LLM: {str(e)}"
 
+    # ======================================================================
+    #  STREAMING (si USE_STREAM = True)
+    # ======================================================================
     def _call_streaming(self, client, payload):
+        """
+        Streaming real para Ollama.
+        """
         try:
             with client.stream(
                 "POST",
@@ -94,6 +121,7 @@ class LocalAPILLM(LLM):
             ) as response:
 
                 response.raise_for_status()
+
                 full_text = ""
 
                 for chunk in response.iter_text():
@@ -102,14 +130,19 @@ class LocalAPILLM(LLM):
                             data = json.loads(chunk)
                             if "response" in data:
                                 full_text += data["response"]
-                        except:
+                        except Exception:
                             continue
+
+                # limpieza básica de markdown
+                for md_token in ["**", "*", "###", "##", "#", "`"]:
+                    full_text = full_text.replace(md_token, "")
 
                 return full_text.strip()
 
         except Exception as e:
             return f"❌ Error durante streaming: {str(e)}"
 
+    # ======================================================================
     @property
     def _identifying_params(self) -> dict:
         return {

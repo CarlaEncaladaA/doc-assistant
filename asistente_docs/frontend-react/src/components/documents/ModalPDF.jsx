@@ -15,20 +15,27 @@ export default function ModalPDF({ open, onClose, children }) {
         >
             <div
                 className="
-                    w-[420px] p-6 rounded-2xl shadow-2xl relative
-                    bg-white/90 text-gray-900
-                    dark:bg-[#1a1a1a]/90 dark:text-gray-200
-                    border border-white/20 dark:border-white/10
-                    backdrop-blur-xl animate-scaleIn
+                    w-[420px] p-6 rounded-2xl relative
+                    animate-scaleIn
                 "
+                style={{
+                    background: "var(--bg-soft)",
+                    color: "var(--text)",
+                    border: "1px solid var(--border-soft)",
+                    boxShadow: "var(--shadow-soft)",
+                    backdropFilter: "blur(12px)",
+                }}
             >
+                {/* BOTÓN X */}
                 <button
                     onClick={onClose}
-                    className="absolute top-3 right-3 text-gray-500 hover:text-black dark:hover:text-white"
+                    className="absolute top-3 right-3 hover:opacity-80 transition"
+                    style={{ color: "var(--text-soft)" }}
                 >
                     <X size={22} />
                 </button>
 
+                {/* CONTENIDO */}
                 {children}
             </div>
         </div>,

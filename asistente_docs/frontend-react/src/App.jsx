@@ -1,44 +1,48 @@
 import { useState, useEffect } from "react";
 import Sidebar from "./components/layout/Sidebar";
 import Home from "./pages/Home";
+import SettingsPage from "./pages/Settings";
 
 export default function App() {
-  // Detectar tema guardado o usar tema del sistema
   const getInitialTheme = () => {
-    /*const saved = localStorage.getItem("theme");
-    if (saved) return saved;*/
     localStorage.removeItem("theme");
-    // Siempre iniciar en modo claro
     return "light";
-
-    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-    return prefersDark ? "dark" : "light";
   };
 
   const [theme, setTheme] = useState(getInitialTheme);
+  const [view, setView] = useState("chat"); // chat | settings
+  const [chatKey, setChatKey] = useState(0);
 
-  // Aplicar clase global dark/light
   useEffect(() => {
-    if (theme === "dark") {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
-
-    // Guardar preferencia
+    if (theme === "dark") document.documentElement.classList.add("dark");
+    else document.documentElement.classList.remove("dark");
     localStorage.setItem("theme", theme);
   }, [theme]);
 
-  const toggleTheme = () => {
-    setTheme(prev => (prev === "dark" ? "light" : "dark"));
+  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+
+  const newChat = () => {
+    setChatKey((k) => k + 1);
+    setView("chat");
   };
 
   return (
-    <div className="min-h-screen flex bg-gray-100 dark:bg-[#0f0f0f] text-black dark:text-white">
-      <Sidebar theme={theme} />
+    <div
+      className="min-h-screen flex"
+      style={{ background: "var(--bg)", color: "var(--text)" }}
+    >
+      <Sidebar onNewChat={newChat} onOpenSettings={() => setView("settings")} />
 
-      <main className="flex-1">
-        <Home theme={theme} onToggleTheme={toggleTheme} />
+      <main className="flex-1 h-screen overflow-hidden">
+        {view === "chat" ? (
+          <Home chatKey={chatKey} />
+        ) : (
+          <SettingsPage
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onBack={() => setView("chat")}
+          />
+        )}
       </main>
     </div>
   );
