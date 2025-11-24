@@ -2,98 +2,66 @@
 @tailwind components;
 @tailwind utilities;
 
-/* PALETA MODERNA (LIGHT/DARK) */
+/* ==========================
+    LIGHT THEME (Home style)
+   ========================== */
 :root {
-    /* Fondos */
-    --bg: #f4f6f9;            /* fondo app */
-    --bg-soft: #ffffff;       /* tarjetas */
-    --bg-chat: #f7f9fc;       /* fondo conversación */
-    --bg-header: rgba(255,255,255,0.9);
-    --bg-footer: rgba(255,255,255,0.9);
+    --bg-main: #f7f9fc;
+    --bg-soft: #ffffff;
     --bg-sidebar: #ffffff;
 
-    /* Textos */
     --text: #111827;
     --text-soft: #6b7280;
 
-    /* Inputs / bordes */
-    --input-bg: #eef2f7;
-    --border-soft: rgba(17, 24, 39, 0.08);
+    --border-soft: #e5e7eb;
+    --border-strong: #d1d5db;
 
-    /* Burbujas */
-    --bubble-user: #111827;
-    --bubble-user-text: #ffffff;
-    --bubble-doc: rgba(17,24,39,0.05);
-    --bubble-doc-text: #111827;
-    --bubble-error: #fde8e8;
-    --bubble-error-text: #991b1b;
-    --ai-text: #111827;
+    --accent: #1e40af;
+    --accent-hover: #1c3faa;
 
-    /* Sombras */
-    --shadow-soft: 0 8px 30px rgba(0,0,0,0.06);
+    --shadow-soft: 0 1px 2px rgba(16, 24, 40, 0.06);
+    --shadow-card: 0 6px 18px rgba(16, 24, 40, 0.08);
+
+    --toast-bg: rgba(17, 24, 39, 0.9);
+    --toast-text: #fff;
 }
 
-.dark {
-    /* Fondos */
-    --bg: #13151a;               /* fondo app (antes #0b0c0f → lo aclaro un nivel) */
-    --bg-soft: #1c1e24;          /* tarjetas (antes #14161b → + claridad) */
-    --bg-chat: #17191f;          /* fondo conversación (antes #0f1116 → más visible) */
-    --bg-header: rgba(22, 25, 32, 0.9);  /* header/fixed con un toque más claro */
-    --bg-footer: rgba(22, 25, 32, 0.9);  /* consistentemente igual */
-    --bg-sidebar: #0c0e12;       /* mantiene contraste fuerte */
+/* ==========================
+    DARK THEME (pro / elegant)
+   ========================== */
+[data-theme="dark"] {
+    --bg-main: #0b1020;
+    --bg-soft: #0f172a;
+    --bg-sidebar: #0f172a;
 
-    /* Textos */
-    --text: #f0f0f0;             /* antes #e5e7eb → más claridad */
-    --text-soft: #c2c6cc;        /* antes #9ca3af → mejora contraste */
+    --text: #e5e7eb;
+    --text-soft: #9ca3af;
 
-    /* Inputs / bordes */
-    --input-bg: #20232b;         /* antes #161a20 → aclaro un paso */
-    --border-soft: rgba(255,255,255,0.10); /* antes 0.06 → más visible */
+    --border-soft: #1f2937;
+    --border-strong: #374151;
 
-    /* Burbujas */
-    --bubble-user: #242933;      /* antes #1f2937 → mejor contraste */
-    --bubble-user-text: #ffffff;
+    --accent: #60a5fa;
+    --accent-hover: #3b82f6;
 
-    --bubble-doc: rgba(255,255,255,0.07); /* antes 0.05 → más visible */
-    --bubble-doc-text: #f1f1f1;
+    --shadow-soft: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-card: 0 6px 18px rgba(0, 0, 0, 0.55);
 
-    --bubble-error: rgba(239,68,68,0.18); /* un poco más visible */
-    --bubble-error-text: #ffb3b3;
-
-    --ai-text: #e4e6eb;          /* antes #d1d5db → más claro */
-
-    /* Sombras */
-    --shadow-soft: 0 10px 35px rgba(0,0,0,0.55);
+    --toast-bg: rgba(0, 0, 0, 0.85);
+    --toast-text: #fff;
 }
 
-/* TRANSICIONES SUAVES */
-* {
-    transition:
-    background-color 0.25s ease,
-    color 0.25s ease,
-    border-color 0.25s ease,
-    box-shadow 0.25s ease;
+/* Base */
+html, body, #root {
+    height: 100%;
+    background: var(--bg-main);
+    color: var(--text);
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
 }
 
-/* SCROLL ELEGANTE */
-::-webkit-scrollbar {
-    width: 8px;
+/* Helpers */
+.card-soft {
+    background: var(--bg-soft);
+    border: 1px solid var(--border-soft);
+    box-shadow: var(--shadow-card);
+    border-radius: 16px;
 }
-::-webkit-scrollbar-thumb {
-    background: var(--border-soft);
-    border-radius: 10px;
-}
-
-/* ANIMACIONES */
-@keyframes fadeIn {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes scaleIn {
-    from { opacity: 0; transform: scale(0.92); }
-    to { opacity: 1; transform: scale(1); }
-}
-
-.animate-fadeIn { animation: fadeIn 0.25s ease-out forwards; }
-.animate-scaleIn { animation: scaleIn 0.25s ease-out forwards; }

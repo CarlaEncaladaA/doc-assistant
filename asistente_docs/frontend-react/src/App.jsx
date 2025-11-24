@@ -2,41 +2,47 @@ import { useState, useEffect } from "react";
 import Sidebar from "./components/layout/Sidebar";
 import Home from "./pages/Home";
 import SettingsPage from "./pages/Settings";
+import Workspace from "./pages/Workspace";
 
 export default function App() {
   const getInitialTheme = () => {
-    localStorage.removeItem("theme");
-    return "light";
+    const saved = localStorage.getItem("theme");
+    return saved === "dark" ? "dark" : "light";
   };
 
   const [theme, setTheme] = useState(getInitialTheme);
-  const [view, setView] = useState("chat"); // chat | settings
+  const [view, setView] = useState("chat"); // chat | workspace | settings
   const [chatKey, setChatKey] = useState(0);
 
   useEffect(() => {
-    if (theme === "dark") document.documentElement.classList.add("dark");
-    else document.documentElement.classList.remove("dark");
+    document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("theme", theme);
   }, [theme]);
 
-  const toggleTheme = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+  };
 
-  const newChat = () => {
+  const handleNewChat = () => {
     setChatKey((k) => k + 1);
     setView("chat");
   };
 
   return (
-    <div
-      className="min-h-screen flex"
-      style={{ background: "var(--bg)", color: "var(--text)" }}
-    >
-      <Sidebar onNewChat={newChat} onOpenSettings={() => setView("settings")} />
+    <div className="flex h-screen w-screen overflow-hidden">
+      <Sidebar
+        onNewChat={handleNewChat}
+        onOpenWorkspace={() => setView("workspace")}
+        onOpenSettings={() => setView("settings")}
+        activeView={view}
+      />
 
-      <main className="flex-1 h-screen overflow-hidden">
-        {view === "chat" ? (
-          <Home chatKey={chatKey} />
-        ) : (
+      <main className="flex-1 h-screen overflow-hidden bg-[var(--bg-main)]">
+        {view === "chat" && <Home chatKey={chatKey} />}
+
+        {view === "workspace" && <Workspace />}
+
+        {view === "settings" && (
           <SettingsPage
             theme={theme}
             onToggleTheme={toggleTheme}

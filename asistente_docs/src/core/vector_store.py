@@ -14,34 +14,26 @@ from .config import settings
 
 
 class VectorStoreManager:
-    """Manages FAISS vector stores and embeddings"""
+    """Manages FAISS vector stores and embeddings."""
 
     def __init__(self):
         self.embeddings = None
         self._metadata_cache: Dict[str, Dict] = {}
-        self._chat_vector_cache: Dict[str, FAISS] = {}  # cache en RAM por chat
+        self._chat_vector_cache: Dict[str, FAISS] = {}  # cache RAM por chat
         self._load_metadata()
 
-    # ----------------------------------------------------------------------
-    # Rutas internas
-    # ----------------------------------------------------------------------
+    # ----------------------------------------------------------
     def _get_vector_db_path(self, doc_id: str) -> Path:
-        """Get the path for a document's vector database"""
         return settings.VECTOR_DB_DIR / doc_id
 
     def _get_chat_vector_db_path(self, chat_id: str) -> Path:
-        """Get the path for a chat-combined vector database"""
         return settings.VECTOR_DB_DIR / "chats" / chat_id
 
     def _get_metadata_path(self) -> Path:
-        """Get the path for metadata cache"""
         return settings.CACHE_DIR / "metadata.pkl"
 
-    # ----------------------------------------------------------------------
-    # Embeddings
-    # ----------------------------------------------------------------------
+    # ----------------------------------------------------------
     def get_embeddings(self) -> HuggingFaceEmbeddings:
-        """Get or create embeddings model (singleton pattern)"""
         if self.embeddings is None:
             self.embeddings = HuggingFaceEmbeddings(
                 model_name=settings.EMBEDDING_MODEL,
@@ -50,49 +42,35 @@ class VectorStoreManager:
             )
         return self.embeddings
 
-    # ----------------------------------------------------------------------
-    # Metadata
-    # ----------------------------------------------------------------------
-    def _load_metadata(self) -> None:
-        """Load metadata cache from disk"""
+    # ----------------------------------------------------------
+    def _load_metadata(self):
         metadata_path = self._get_metadata_path()
         if metadata_path.exists():
             try:
                 with open(metadata_path, 'rb') as f:
                     self._metadata_cache = pickle.load(f)
-            except Exception as e:
-                print(f"Warning: Could not load metadata cache: {e}")
+            except:
                 self._metadata_cache = {}
 
-    def _save_metadata(self) -> None:
-        """Save metadata cache to disk"""
+    def _save_metadata(self):
         metadata_path = self._get_metadata_path()
-        try:
-            with open(metadata_path, 'wb') as f:
-                pickle.dump(self._metadata_cache, f)
-        except Exception as e:
-            print(f"Warning: Could not save metadata cache: {e}")
+        with open(metadata_path, 'wb') as f:
+            pickle.dump(self._metadata_cache, f)
 
-    # ----------------------------------------------------------------------
-    # Document stores (por PDF)
-    # ----------------------------------------------------------------------
+    # ----------------------------------------------------------
+    # FAISS por documento
+    # ----------------------------------------------------------
     def document_exists(self, doc_id: str) -> bool:
-        """Check if a document's vector store already exists"""
         return self._get_vector_db_path(doc_id).exists()
 
     def create_vector_store(self, doc_id: str, documents: List[Document], filename: str) -> FAISS:
-        """Create and save a new vector store for documents"""
         embeddings = self.get_embeddings()
-
-        # Create vector store
         vector_store = FAISS.from_documents(documents, embeddings)
 
-        # Save to disk (por documento)
         vector_db_path = self._get_vector_db_path(doc_id)
         vector_db_path.mkdir(parents=True, exist_ok=True)
         vector_store.save_local(str(vector_db_path))
 
-        # Update metadata
         self._metadata_cache[doc_id] = {
             "filename": filename,
             "created_at": datetime.now().isoformat(),
@@ -100,11 +78,9 @@ class VectorStoreManager:
             "total_chars": sum(len(doc.page_content) for doc in documents)
         }
         self._save_metadata()
-
         return vector_store
 
     def load_vector_store(self, doc_id: str) -> Optional[FAISS]:
-        """Load an existing vector store"""
         vector_db_path = self._get_vector_db_path(doc_id)
 
         if not vector_db_path.exists():
@@ -112,115 +88,127 @@ class VectorStoreManager:
 
         try:
             embeddings = self.get_embeddings()
-            return FAISS.load_local(str(vector_db_path), embeddings, allow_dangerous_deserialization=True)
-        except Exception as e:
-            print(f"Error loading vector store for {doc_id}: {e}")
+            return FAISS.load_local(
+                str(vector_db_path),
+                embeddings,
+                allow_dangerous_deserialization=True
+            )
+        except:
             return None
 
-    # ----------------------------------------------------------------------
-    # Combined stores (combinación de varios documentos)
-    # ----------------------------------------------------------------------
+    # ----------------------------------------------------------
+    # FAISS combinado (fallback global)
+    # ----------------------------------------------------------
     def get_combined_vector_store(self, doc_ids: List[str]) -> Optional[FAISS]:
-        """Combine multiple document vector stores into one (en memoria)"""
         if not doc_ids:
             return None
 
-        # Load first vector store
-        combined_store = self.load_vector_store(doc_ids[0])
-        if combined_store is None:
+        base = self.load_vector_store(doc_ids[0])
+        if base is None:
             return None
 
-        # Merge additional stores
-        for doc_id in doc_ids[1:]:
-            store = self.load_vector_store(doc_id)
+        for d in doc_ids[1:]:
+            store = self.load_vector_store(d)
             if store is not None:
-                combined_store.merge_from(store)
+                base.merge_from(store)
 
-        return combined_store
+        return base
 
-    # ----------------------------------------------------------------------
-    # Chat-level stores (FAISS por chat, persistente)
-    # ----------------------------------------------------------------------
+    # ----------------------------------------------------------
+    # FAISS por chat (persistente)
+    # ----------------------------------------------------------
     def get_or_create_chat_vector_store(self, chat_id: str, doc_ids: List[str]) -> Optional[FAISS]:
-        """
-        Devuelve un FAISS combinado por chat.
-        - Si ya existe en disco: lo carga.
-        - Si existe en RAM: lo reutiliza.
-        - Si no existe: combina los docs, lo guarda y lo devuelve.
-        """
-        if not doc_ids:
-            return None
-
-        # 1) Cache en memoria
         if chat_id in self._chat_vector_cache:
             return self._chat_vector_cache[chat_id]
 
         chat_path = self._get_chat_vector_db_path(chat_id)
 
-        # 2) Si existe en disco, cargarlo
+        # ya existe
         if chat_path.exists():
             try:
                 embeddings = self.get_embeddings()
-                store = FAISS.load_local(str(chat_path), embeddings, allow_dangerous_deserialization=True)
+                store = FAISS.load_local(
+                    str(chat_path),
+                    embeddings,
+                    allow_dangerous_deserialization=True
+                )
                 self._chat_vector_cache[chat_id] = store
                 return store
-            except Exception as e:
-                print(f"Error loading chat vector store for {chat_id}: {e}")
+            except:
+                pass
 
-        # 3) No existe: combinar y guardar
+        # crear desde docs
         combined = self.get_combined_vector_store(doc_ids)
         if combined is None:
             return None
 
-        try:
-            chat_path.mkdir(parents=True, exist_ok=True)
-            combined.save_local(str(chat_path))
-        except Exception as e:
-            print(f"Error saving chat vector store for {chat_id}: {e}")
-
+        chat_path.mkdir(parents=True, exist_ok=True)
+        combined.save_local(str(chat_path))
         self._chat_vector_cache[chat_id] = combined
+
         return combined
 
-    # ----------------------------------------------------------------------
+    # ----------------------------------------------------------
+    # Merge incremental (Fase 4)
+    # ----------------------------------------------------------
+    def merge_doc_into_chat_store(self, chat_id: str, doc_id: str) -> Optional[FAISS]:
+        self._chat_vector_cache.pop(chat_id, None)
+
+        doc_store = self.load_vector_store(doc_id)
+        if doc_store is None:
+            return None
+
+        chat_path = self._get_chat_vector_db_path(chat_id)
+        embeddings = self.get_embeddings()
+
+        if chat_path.exists():
+            try:
+                chat_store = FAISS.load_local(
+                    str(chat_path),
+                    embeddings,
+                    allow_dangerous_deserialization=True
+                )
+                chat_store.merge_from(doc_store)
+                chat_store.save_local(str(chat_path))
+                self._chat_vector_cache[chat_id] = chat_store
+                return chat_store
+            except:
+                pass
+
+        chat_path.mkdir(parents=True, exist_ok=True)
+        doc_store.save_local(str(chat_path))
+        self._chat_vector_cache[chat_id] = doc_store
+
+        return doc_store
+
+    # ----------------------------------------------------------
     # Delete
-    # ----------------------------------------------------------------------
+    # ----------------------------------------------------------
     def delete_vector_store(self, doc_id: str) -> bool:
-        """Delete a vector store and its metadata"""
-        vector_db_path = self._get_vector_db_path(doc_id)
-
         try:
-            # Remove directory and all files
-            if vector_db_path.exists():
+            path = self._get_vector_db_path(doc_id)
+            if path.exists():
                 import shutil
-                shutil.rmtree(vector_db_path)
+                shutil.rmtree(path)
 
-            # Remove from metadata
-            if doc_id in self._metadata_cache:
-                del self._metadata_cache[doc_id]
-                self._save_metadata()
-
+            self._metadata_cache.pop(doc_id, None)
+            self._save_metadata()
             return True
-        except Exception as e:
-            print(f"Error deleting vector store {doc_id}: {e}")
+        except:
             return False
 
-    # ----------------------------------------------------------------------
-    # Listing
-    # ----------------------------------------------------------------------
+    # ----------------------------------------------------------
+    # List
+    # ----------------------------------------------------------
     def list_documents(self) -> List[Dict]:
-        """List all documents with their metadata"""
         result = []
         for doc_id, metadata in self._metadata_cache.items():
             result.append({
                 "id": doc_id,
-                "filename": metadata.get("filename", "Unknown"),
-                "created_at": metadata.get("created_at", "Unknown"),
-                "num_chunks": metadata.get("num_chunks", 0),
-                "total_chars": metadata.get("total_chars", 0),
+                "filename": metadata.get("filename"),
+                "created_at": metadata.get("created_at"),
+                "num_chunks": metadata.get("num_chunks"),
+                "total_chars": metadata.get("total_chars"),
                 "exists": self.document_exists(doc_id)
             })
-        return sorted(result, key=lambda x: x.get("created_at", ""), reverse=True)
-
-    def get_document_metadata(self, doc_id: str) -> Optional[Dict]:
-        """Get metadata for a specific document"""
-        return self._metadata_cache.get(doc_id)
+        return sorted(result, key=lambda x: x["created_at"], reverse=True)

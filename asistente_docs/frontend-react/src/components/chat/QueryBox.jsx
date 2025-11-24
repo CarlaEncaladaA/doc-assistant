@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus, Send, FileText, FolderOpen } from "lucide-react";
 import UploadDocument from "../documents/UploadDocument";
 import ModalPDF from "../documents/ModalPDF";
+import ConnectFolderModal from "../documents/ConnectFolderModal";
 
 const API_BASE = import.meta.env.VITE_API_URL;
 
@@ -9,10 +10,15 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
     const [question, setQuestion] = useState("");
     const [showMenu, setShowMenu] = useState(false);
     const [showUpload, setShowUpload] = useState(false);
+    const [showFolderModal, setShowFolderModal] = useState(false);
+
     const [loading, setLoading] = useState(false);
 
     const canInteract = !loading && !disabled && !!chatId;
 
+    // =============================
+    //   ENVIAR MENSAJE NORMAL
+    // =============================
     const send = async (e) => {
         e?.preventDefault();
         if (!question.trim() || !chatId) return;
@@ -47,6 +53,9 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
         setLoading(false);
     };
 
+    // =============================
+    //   SUBIR PDF REAL (ya existente)
+    // =============================
     const uploadPDF = async (file) => {
         if (!file || !chatId) return;
         onSend({ type: "document", text: file.name });
@@ -64,7 +73,10 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
             const data = await res.json();
 
             if (res.ok) {
-                onSend({ type: "ai", text: `Documento "${file.name}" cargado y asociado al chat.` });
+                onSend({
+                    type: "ai",
+                    text: `Documento "${file.name}" cargado y asociado al chat.`,
+                });
                 if (onDocumentsUpdated) onDocumentsUpdated();
             } else {
                 onSend({
@@ -81,12 +93,12 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
         setShowMenu(false);
     };
 
-    const connectFolderPlaceholder = () => {
+    // =============================
+    //   OPCIÓN: Conectar carpeta
+    // =============================
+    const connectFolder = () => {
+        setShowFolderModal(true);
         setShowMenu(false);
-        onSend({
-            type: "ai",
-            text: "🗂 Conectar carpeta: esta función estará disponible pronto. Permitirá asociar este chat a una carpeta externa con muchos PDFs.",
-        });
     };
 
     return (
@@ -142,7 +154,7 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
 
                             <button
                                 type="button"
-                                onClick={connectFolderPlaceholder}
+                                onClick={connectFolder}
                                 className="w-full flex items-center gap-2 px-3 py-2 rounded-lg transition text-sm hover:opacity-80"
                             >
                                 <FolderOpen size={16} />
@@ -199,6 +211,12 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
                     </div>
                 )}
             </ModalPDF>
+
+            {/* MODAL NUEVO — conectar carpeta */}
+            <ConnectFolderModal
+                isOpen={showFolderModal}
+                onClose={() => setShowFolderModal(false)}
+            />
         </>
     );
 }
