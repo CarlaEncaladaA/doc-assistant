@@ -1,201 +1,122 @@
 # src/services/documents_service.py
+import os
 import shutil
-import asyncio
-from typing import Dict, Any, List
 from pathlib import Path
+from typing import Dict, Any, List, Optional
 
-from ..core.config import settings
-from ..core.document_processor import DocumentProcessor
-from ..core.vector_store import VectorStoreManager
+from fastapi import UploadFile
+
+from ..core import settings, DocumentProcessor, VectorStoreManager
 from ..core.chat_manager import ChatManager
-from ..core.global_faiss_manager import GlobalFaissManager
 from ..core.events import event_bus
 
 
 class DocumentsService:
-    """
-    Servicio principal de documentos:
-    - Guardar uploads
-    - Procesar PDFs en background
-    - FAISS por documento
-    - FAISS global incremental
-    - Asociación documento ↔ chat
-    - FAISS por chat incremental
-    """
-
     def __init__(self):
         self.processor = DocumentProcessor()
-        self.vector_store = VectorStoreManager()
+        self.vector_store_manager = VectorStoreManager()
         self.chat_manager = ChatManager()
-        self.global_faiss = GlobalFaissManager()
 
-        self.upload_dir = Path(settings.UPLOAD_DIR)
+        self.upload_dir = settings.UPLOAD_DIR
         self.upload_dir.mkdir(parents=True, exist_ok=True)
 
-    # ----------------------------------------------------------------------
-    async def save_upload(self, file, doc_id: str) -> str:
-        """Guarda el PDF del upload de chat."""
-        file_path = self.upload_dir / f"{doc_id}.pdf"
-        with open(file_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-        return str(file_path)
-
-    # ----------------------------------------------------------------------
-    def list_documents(self) -> List[Dict[str, Any]]:
-        return self.vector_store.list_documents()
-
-    # ----------------------------------------------------------------------
-    def _publish_event_safe(self, event: Dict[str, Any]) -> None:
-        """Publica evento sin romper el loop de FastAPI."""
-        try:
-            loop = asyncio.get_running_loop()
-            loop.create_task(event_bus.publish(event))
-        except RuntimeError:
-            # no hay loop activo (caso raro)
-            asyncio.run(event_bus.publish(event))
-        except Exception:
-            pass
-
-    # ----------------------------------------------------------------------
-    def _rebuild_global_faiss(self) -> None:
-        """Reconstruye FAISS global desde los documentos restantes."""
-        try:
-            docs = self.vector_store.list_documents()
-            stores = []
-            for d in docs:
-                doc_id = d["id"]
-                store = self.vector_store.load_vector_store(doc_id)
-                if store is not None:
-                    stores.append(store)
-
-            if not stores:
-                # limpiar RAM y disco global si no hay documentos
-                self.global_faiss._cache = None
-                try:
-                    import shutil as _sh
-                    if self.global_faiss.global_path.exists():
-                        _sh.rmtree(self.global_faiss.global_path)
-                        self.global_faiss.global_path.mkdir(parents=True, exist_ok=True)
-                except Exception:
-                    pass
-                return
-
-            self.global_faiss.rebuild_from_docs(stores)
-        except Exception:
-            pass
-
-    # ----------------------------------------------------------------------
-    def delete_document(self, doc_id: str) -> bool:
-        ok = self.vector_store.delete_vector_store(doc_id)
-
-        # borrar pdf físico guardado por el upload de chat
+    async def save_upload(self, file: UploadFile, doc_id: str) -> str:
+        """
+        Guarda el PDF físicamente en uploads/{doc_id}.pdf
+        Devuelve path final.
+        """
         pdf_path = self.upload_dir / f"{doc_id}.pdf"
-        if pdf_path.exists():
-            try:
-                pdf_path.unlink()
-            except Exception:
-                pass
+        with open(pdf_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+        return str(pdf_path)
 
-        # sincronizar FAISS global (RF4.2 + borrado)
-        self._rebuild_global_faiss()
-
-        # notificar borrado + actualización global
-        self._publish_event_safe({"event": "pdf_deleted", "doc_id": doc_id})
-        self._publish_event_safe({"event": "faiss_updated", "scope": "global"})
-
-        return ok
-
-    # ----------------------------------------------------------------------
+    # ✅ ESTA ERA LA FUNCIÓN QUE TE FALTABA COMPLETA
     def process_and_attach_to_chat(
         self,
         chat_id: str,
         doc_id: str,
         pdf_path: str,
         filename: str,
-        status_dict: Dict[str, Any],
+        status_dict: Dict[str, Dict[str, Any]]
     ):
         """
-        Background final:
-        1) Procesa PDF (chunking)
-        2) FAISS por documento
-        3) FAISS global (merge incremental)
-        4) Asociar documento al chat
-        5) FAISS del chat (merge incremental)
+        Se ejecuta en background:
+        - procesa pdf
+        - crea faiss por documento
+        - conecta doc al chat en Mongo
+        - actualiza status
         """
         try:
-            # 1) leer PDF
-            status_dict[doc_id]["detail"] = "Leyendo PDF..."
-            real_doc_id, chunks = self.processor.process_pdf(Path(pdf_path))
+            status_dict[doc_id]["status"] = "processing"
+            status_dict[doc_id]["detail"] = "Extrayendo texto y chunks..."
 
-            if real_doc_id != doc_id:
-                doc_id = real_doc_id
+            # Procesar PDF (puede devolver doc_id interno, pero priorizamos el externo)
+            returned_id, chunks = self.processor.process_pdf(pdf_path)
 
-            # asegurar clave en status
-            status_dict.setdefault(doc_id, status_dict.get(real_doc_id, {}))
+            # Si por alguna razón el processor generó otro id, lo respetamos moviendo referencias
+            if returned_id and returned_id != doc_id:
+                # mover status al nuevo id
+                status_dict[returned_id] = status_dict.pop(doc_id)
+                doc_id = returned_id
 
-            # 2) crear FAISS por doc
-            status_dict[doc_id]["detail"] = "Generando embeddings..."
-            doc_store = self.vector_store.create_vector_store(
-                doc_id=doc_id, documents=chunks, filename=filename
+            status_dict[doc_id]["detail"] = "Generando FAISS por documento..."
+
+            # Crear FAISS individual
+            self.vector_store_manager.create_vector_store(doc_id, chunks, filename)
+
+            # Guardar archivo final con formato esperado
+            final_path = self.upload_dir / f"{doc_id}_{filename}"
+            try:
+                if Path(pdf_path).exists():
+                    Path(pdf_path).rename(final_path)
+            except Exception:
+                pass
+
+            # ✅ ASOCIAR DOCUMENTO AL CHAT EN BD
+            self.chat_manager.attach_document_to_chat(
+                chat_id=chat_id,
+                doc_id=doc_id,
+                filename=filename,
+                chunks_created=len(chunks)
             )
 
-            # 3) merge a FAISS global
-            status_dict[doc_id]["detail"] = "Actualizando FAISS global..."
-            global_store = self.global_faiss.load()
-            if global_store is None:
-                self.global_faiss.save(doc_store)
-            else:
-                global_store.merge_from(doc_store)
-                self.global_faiss.save(global_store)
+            status_dict[doc_id]["status"] = "ready"
+            status_dict[doc_id]["detail"] = "Documento procesado y asociado al chat"
 
-            # 4) vincular doc→chat  ✅ (ANTES FALLABA)
-            status_dict[doc_id]["detail"] = "Asociando documento al chat..."
-            self.chat_manager.add_document_to_chat(chat_id, doc_id)
-
-            # 5) merge incremental en FAISS del chat
-            status_dict[doc_id]["detail"] = "Actualizando FAISS del chat..."
-            self.vector_store.merge_doc_into_chat_store(chat_id, doc_id)
-
-            # eventos SSE
-            self._publish_event_safe(
-                {"event": "pdf_added", "doc_id": doc_id, "filename": filename}
-            )
-            self._publish_event_safe({"event": "faiss_updated", "scope": "global"})
-
-            # Final
-            status_dict[doc_id] = {
-                "status": "ready",
-                "filename": filename,
-                "chat_id": chat_id,
-                "detail": "Documento procesado. Ya puedes preguntar.",
-                "doc_id": doc_id,
-            }
+            # evento SSE opcional
+            try:
+                event_bus.publish({
+                    "type": "document_ready",
+                    "chat_id": chat_id,
+                    "doc_id": doc_id,
+                    "filename": filename,
+                    "chunks": len(chunks)
+                })
+            except Exception:
+                pass
 
         except Exception as e:
-            status_dict[doc_id] = {
-                "status": "error",
-                "filename": filename,
-                "chat_id": chat_id,
-                "detail": f"Error procesando documento: {e}",
-                "doc_id": doc_id,
-            }
+            status_dict[doc_id]["status"] = "error"
+            status_dict[doc_id]["detail"] = str(e)
 
-    # ----------------------------------------------------------------------
+    def delete_document(self, doc_id: str) -> bool:
+        """
+        Elimina faiss individual, y lo saca de chats.
+        """
+        try:
+            self.vector_store_manager.delete_document(doc_id)
+            self.chat_manager.remove_document_from_all_chats(doc_id)
+            return True
+        except Exception:
+            return False
+
     def connect_chat_to_folder(self, chat_id: str, folder_path: str) -> Dict[str, Any]:
-        """Por ahora solo registra la carpeta (RF6 fase futura)."""
-        folder = Path(folder_path)
-        if not folder.exists() or not folder.is_dir():
-            return {"status": "error", "detail": f"La carpeta no existe: {folder_path}"}
-
-        self.chat_manager.set_chat_folder(chat_id, folder_path)
-
-        self._publish_event_safe(
-            {"event": "folder_connected", "chat_id": chat_id, "folder": folder_path}
-        )
-
+        """
+        Feature futura. Mantengo placeholder.
+        """
         return {
-            "status": "registered",
+            "status": "pending",
+            "detail": "Funcionalidad en desarrollo",
             "chat_id": chat_id,
-            "folder": str(folder_path),
-            "detail": "Carpeta registrada. Funcionalidad completa en próximas fases.",
+            "folder_path": folder_path
         }

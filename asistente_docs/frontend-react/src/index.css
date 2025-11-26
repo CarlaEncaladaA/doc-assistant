@@ -65,3 +65,47 @@ html, body, #root {
     box-shadow: var(--shadow-card);
     border-radius: 16px;
 }
+
+/* Animación al abrir una tab */
+.tab-opening {
+    animation: tabFadeIn 0.22s ease-out;
+}
+
+@keyframes tabFadeIn {
+    0% {
+        opacity: 0;
+        transform: translateY(4px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Animación al cerrar una tab */
+.tab-closing {
+    animation: tabFadeOut 0.18s ease-in forwards;
+}
+
+@keyframes tabFadeOut {
+    0% {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+}
+
+/* Transición suave cuando una tab se activa */
+.tab-active {
+    transition: background 0.25s ease-out, border 0.25s ease-out;
+}
+
+.tab-idle {
+    transition: background 0.2s ease-out, opacity 0.2s;
+}
+.tab-idle:hover {
+    background: var(--bg-soft);
+}

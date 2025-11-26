@@ -5,7 +5,7 @@ import time
 import shutil
 import uuid
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from fastapi.responses import StreamingResponse
 import json
 from ..core.events import event_bus
@@ -202,8 +202,13 @@ async def query_chat(chat_id: str, request: QueryRequest):
 
     start_time = time.time()
 
-    # docs reales del chat
-    doc_ids = chat_manager.get_documents_for_chat(chat_id)
+    # ✅ 1) si el front manda doc_ids pero viene [] o None, usar los del chat
+    req_doc_ids = getattr(request, "doc_ids", None)
+    if req_doc_ids:
+        doc_ids = req_doc_ids
+    else:
+        doc_ids = chat_manager.get_documents_for_chat(chat_id)
+
     if not doc_ids:
         raise HTTPException(status_code=400, detail="No hay documentos asociados a este chat")
 
