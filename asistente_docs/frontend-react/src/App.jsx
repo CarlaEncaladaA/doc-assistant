@@ -12,7 +12,11 @@ export default function App() {
 
   const [theme, setTheme] = useState(getInitialTheme);
   const [view, setView] = useState("chat"); // chat | workspace | settings
+
   const [chatKey, setChatKey] = useState(0);
+  const [activeChatId, setActiveChatId] = useState(null);
+
+  const [chatsVersion, setChatsVersion] = useState(0);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -20,25 +24,58 @@ export default function App() {
   }, [theme]);
 
   const toggleTheme = () => {
-    setTheme((prev) => (prev === "light" ? "dark" : "light"));
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
 
   const handleNewChat = () => {
-    setChatKey((k) => k + 1);
+    setActiveChatId(null);
     setView("chat");
+    setChatKey((prev) => prev + 1);
+  };
+
+  const handleSelectChat = (chatId) => {
+    setActiveChatId(chatId);
+    setView("chat");
+    setChatKey((prev) => prev + 1);
+  };
+
+  const handleChatCreated = (chatId) => {
+    setActiveChatId(chatId);
+    setChatsVersion((prev) => prev + 1);
+  };
+
+  const handleChatUpdated = () => {
+    // Se llama cuando se genera el título automático (primer mensaje)
+    setChatsVersion((prev) => prev + 1);
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden">
+    <div
+      className="h-screen flex overflow-hidden"   // ⬅️ pantalla completa, sin scroll global
+      style={{
+        background: "var(--bg-main)",
+        color: "var(--text-main)",
+      }}
+    >
       <Sidebar
         onNewChat={handleNewChat}
         onOpenWorkspace={() => setView("workspace")}
         onOpenSettings={() => setView("settings")}
         activeView={view}
+        activeChatId={activeChatId}
+        onSelectChat={handleSelectChat}
+        chatsVersion={chatsVersion}
       />
 
-      <main className="flex-1 h-screen overflow-hidden bg-[var(--bg-main)]">
-        {view === "chat" && <Home chatKey={chatKey} />}
+      <main className="flex-1 flex flex-col h-full overflow-hidden">
+        {view === "chat" && (
+          <Home
+            chatKey={chatKey}
+            selectedChatId={activeChatId}
+            onChatCreated={handleChatCreated}
+            onChatUpdated={handleChatUpdated}
+          />
+        )}
 
         {view === "workspace" && <Workspace />}
 

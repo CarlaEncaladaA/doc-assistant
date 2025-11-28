@@ -20,38 +20,55 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
     // =============================
     const send = async (e) => {
         e?.preventDefault();
-        if (!question.trim() || !chatId) return;
+        const trimmed = question.trim();
+        if (!trimmed || !chatId) return;
 
-        onSend({ type: "user", text: question });
+        if (!API_BASE) {
+            console.error("VITE_API_URL no está configurada");
+            onSend({
+                type: "error",
+                text: "La API no está configurada (VITE_API_URL). Revisa el .env del frontend.",
+            });
+            return;
+        }
 
-        const msg = question;
+        onSend({ type: "user", text: trimmed });
+
         setQuestion("");
         setLoading(true);
 
         try {
-        const res = await fetch(`${API_BASE}/chats/${chatId}/query`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-
-            // ✅ backend ahora ignora [] y usa docs asociados al chat
-            body: JSON.stringify({ question: msg, doc_ids: [] }),
-        });
-
-        const data = await res.json();
-
-        if (res.ok) {
-            onSend({ type: "ai", text: data.answer });
-        } else {
-            onSend({
-            type: "error",
-            text: data.detail || data.error || "Error al procesar la consulta",
+            const res = await fetch(`${API_BASE}/chats/${chatId}/query`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ question: trimmed, doc_ids: [] }),
             });
-        }
-        } catch {
-        onSend({ type: "error", text: "No se pudo conectar al servidor" });
-        }
 
-        setLoading(false);
+            let data = {};
+            try {
+                data = await res.json();
+            } catch (err) {
+                console.error("Error parseando JSON de /chats/{id}/query:", err);
+                // dejamos data = {}, pero no rompemos nada
+            }
+
+            if (res.ok) {
+                onSend({ type: "ai", text: data.answer || "Sin respuesta generada." });
+            } else {
+                onSend({
+                    type: "error",
+                    text:
+                        data.detail ||
+                        data.error ||
+                        `Error al procesar la consulta (HTTP ${res.status}).`,
+                });
+            }
+        } catch (err) {
+            console.error("Error en fetch /chats/{id}/query:", err);
+            onSend({ type: "error", text: "No se pudo conectar al servidor." });
+        } finally {
+            setLoading(false);
+        }
     };
 
     // =============================
@@ -59,6 +76,16 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
     // =============================
     const uploadPDF = async (file) => {
         if (!file || !chatId) return;
+
+        if (!API_BASE) {
+            console.error("VITE_API_URL no está configurada");
+            onSend({
+                type: "error",
+                text: "No se puede subir el PDF porque la API no está configurada.",
+            });
+            return;
+        }
+
         onSend({ type: "document", text: file.name });
 
         const formData = new FormData();
@@ -66,32 +93,41 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
         setLoading(true);
 
         try {
-        const res = await fetch(`${API_BASE}/chats/${chatId}/upload`, {
-            method: "POST",
-            body: formData,
-        });
-
-        const data = await res.json();
-
-        if (res.ok) {
-            onSend({
-            type: "ai",
-            text: `Documento "${file.name}" cargado y asociado al chat.`,
+            const res = await fetch(`${API_BASE}/chats/${chatId}/upload`, {
+                method: "POST",
+                body: formData,
             });
-            if (onDocumentsUpdated) onDocumentsUpdated();
-        } else {
-            onSend({
-            type: "error",
-            text: data.detail || data.error || "Error al subir PDF",
-            });
-        }
-        } catch {
-        onSend({ type: "error", text: "No se pudo conectar al servidor" });
-        }
 
-        setLoading(false);
-        setShowUpload(false);
-        setShowMenu(false);
+            let data = {};
+            try {
+                data = await res.json();
+            } catch (err) {
+                console.error("Error parseando JSON de /chats/{id}/upload:", err);
+            }
+
+            if (res.ok) {
+                onSend({
+                    type: "ai",
+                    text: `Documento "${file.name}" cargado y asociado al chat.`,
+                });
+                if (onDocumentsUpdated) onDocumentsUpdated();
+            } else {
+                onSend({
+                    type: "error",
+                    text:
+                        data.detail ||
+                        data.error ||
+                        `Error al subir PDF (HTTP ${res.status}).`,
+                });
+            }
+        } catch (err) {
+            console.error("Error en fetch /chats/{id}/upload:", err);
+            onSend({ type: "error", text: "No se pudo conectar al servidor." });
+        } finally {
+            setLoading(false);
+            setShowUpload(false);
+            setShowMenu(false);
+        }
     };
 
     // =============================
@@ -216,7 +252,22 @@ export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated 
         {/* MODAL NUEVO — conectar carpeta */}
         <ConnectFolderModal
             isOpen={showFolderModal}
+            chatId={chatId}
             onClose={() => setShowFolderModal(false)}
+            onConnected={(info) => {
+                if (!info) return;
+                const count = info.files_processed ?? info.filesProcessed ?? 0;
+
+                onSend({
+                    type: "system",
+                    text: `Carpeta conectada correctamente (${count} PDFs indexados).`,
+                });
+
+                // 🔹 refrescar documentos asociados / workspace
+                if (typeof onDocumentsUpdated === "function") {
+                    onDocumentsUpdated();
+                }
+            }}
         />
         </>
     );

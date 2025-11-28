@@ -8,23 +8,27 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional
 from fastapi.responses import StreamingResponse
 import json
+from fastapi import APIRouter
 from ..core.events import event_bus
 from ..core.workspace_manager import WorkspaceManager
 
-from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks
+from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks,  File
 from langchain.chains import RetrievalQA
 
-from ..core import settings, DocumentProcessor, VectorStoreManager
+from ..core import DocumentProcessor
 from ..models import (
-    LocalAPILLM,
-    QueryRequest,
-    QueryResponse,
     UploadResponse,
     DocumentInfo,
     HealthResponse
 )
 from ..core.chat_manager import ChatManager
 from ..services.documents_service import DocumentsService
+from ..core.config import settings
+from ..core.vector_store import VectorStoreManager
+from ..core.workspace_manager import WorkspaceManager
+from ..models.schemas import QueryRequest, QueryResponse
+from ..models.llm import LocalAPILLM
+from langchain.chains import RetrievalQA
 
 # ⭐ FAISS GLOBAL
 from ..core.global_faiss_manager import GlobalFaissManager
@@ -42,9 +46,14 @@ global_faiss = GlobalFaissManager()
 
 workspace_manager = WorkspaceManager()
 
+router = APIRouter()
+
 # Estado en memoria para uploads async
 DOC_STATUS: Dict[str, Dict[str, Any]] = {}
 
+@router.get("/")
+async def root():
+    return {"message": "Asistente de Documentos API funcionando ✅"}
 
 # ============================================================
 # DOCUMENTS
@@ -89,6 +98,36 @@ async def upload_document(file: UploadFile = File(...)):
 async def list_documents():
     docs = vector_store_manager.list_documents()
     return [DocumentInfo(**d) for d in docs]
+
+
+# 🔹 NUEVO: Endpoint para servir el PDF físico por doc_id
+@router.get("/files/{doc_id}")
+async def get_document_file(doc_id: str):
+    """
+    Devuelve el PDF físico asociado a un doc_id.
+
+    Soporta:
+    - {doc_id}.pdf  (formato nuevo)
+    - {doc_id}_<filename>.pdf  (compatibilidad con uploads antiguos)
+    """
+    # 1) Intentar primero con {doc_id}.pdf
+    pdf_path = settings.UPLOAD_DIR / f"{doc_id}.pdf"
+
+    if not pdf_path.exists():
+        # 2) Compatibilidad: {doc_id}_<filename>.pdf
+        candidates = list(settings.UPLOAD_DIR.glob(f"{doc_id}_*.pdf"))
+        if not candidates:
+            raise HTTPException(status_code=404, detail="Archivo PDF no encontrado")
+        pdf_path = candidates[0]
+
+    # Devolver el archivo como PDF inline
+    return StreamingResponse(
+        open(pdf_path, "rb"),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{pdf_path.name}"'
+        }
+    )
 
 
 @router.delete("/documents/{doc_id}")
@@ -202,25 +241,83 @@ async def query_chat(chat_id: str, request: QueryRequest):
 
     start_time = time.time()
 
-    # ✅ 1) si el front manda doc_ids pero viene [] o None, usar los del chat
-    req_doc_ids = getattr(request, "doc_ids", None)
-    if req_doc_ids:
-        doc_ids = req_doc_ids
+    # ¿El chat tiene carpeta conectada?
+    folder_id = chat.get("folder_path")  # aquí guardamos folder_id
+
+    # ------------------------------------------------------
+    # MODO 1: Chat conectado a carpeta (servidor de 200–1000 PDFs)
+    # ------------------------------------------------------
+    if folder_id:
+        folder_index = vector_store_manager.load_folder_doc_index(folder_id)
+        if folder_index is None:
+            raise HTTPException(
+                status_code=500,
+                detail="La carpeta conectada aún no tiene índice vectorial disponible.",
+            )
+
+        try:
+            # Selección rápida de documentos candidatos
+            doc_level_results = folder_index.similarity_search(
+                request.question,
+                k=settings.FOLDER_TOP_DOCS,
+            )
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Error al buscar en el índice de carpeta: {e}",
+            )
+
+        doc_ids = list({
+            d.metadata.get("doc_id")
+            for d in doc_level_results
+            if d.metadata.get("doc_id")
+        })
+
+        if not doc_ids:
+            raise HTTPException(
+                status_code=400,
+                detail="No se encontraron documentos relevantes en la carpeta.",
+            )
+
+        vector_store = vector_store_manager.get_combined_vector_store(doc_ids)
+        if vector_store is None:
+            raise HTTPException(
+                status_code=500,
+                detail="Error creando FAISS combinado para la carpeta.",
+            )
+
+    # ------------------------------------------------------
+    # MODO 2: Chat normal con 'Cargar PDF' (colección pequeña/mediana)
+    # ------------------------------------------------------
     else:
-        doc_ids = chat_manager.get_documents_for_chat(chat_id)
+        # si el front manda doc_ids, usamos esos; si no, todos los del chat
+        req_doc_ids = getattr(request, "doc_ids", None)
+        if req_doc_ids:
+            doc_ids = req_doc_ids
+        else:
+            doc_ids = chat_manager.get_documents_for_chat(chat_id)
 
-    if not doc_ids:
-        raise HTTPException(status_code=400, detail="No hay documentos asociados a este chat")
+        if not doc_ids:
+            raise HTTPException(
+                status_code=400,
+                detail="No hay documentos asociados a este chat.",
+            )
 
-    vector_store = vector_store_manager.get_or_create_chat_vector_store(chat_id, doc_ids)
-    if vector_store is None:
-        raise HTTPException(status_code=500, detail="Error cargando FAISS del chat")
+        vector_store = vector_store_manager.get_or_create_chat_vector_store(chat_id, doc_ids)
+        if vector_store is None:
+            raise HTTPException(
+                status_code=500,
+                detail="Error cargando FAISS del chat.",
+            )
 
+    # ------------------------------------------------------
+    # Construir QA chain y responder
+    # ------------------------------------------------------
     retriever = vector_store.as_retriever(search_kwargs={"k": 2})
     qa = RetrievalQA.from_chain_type(
         llm=llm,
         retriever=retriever,
-        return_source_documents=True
+        return_source_documents=True,
     )
 
     try:
@@ -234,7 +331,7 @@ async def query_chat(chat_id: str, request: QueryRequest):
             if src:
                 sources.append(Path(src).name)
 
-        # persistir mensajes
+        # Persistir mensajes
         chat_manager.add_message(chat_id, {"type": "user", "text": request.question})
         chat_manager.add_message(chat_id, {"type": "ai", "text": answer})
 
@@ -242,12 +339,11 @@ async def query_chat(chat_id: str, request: QueryRequest):
             answer=answer,
             sources=list(set(sources)),
             doc_count=len(doc_ids),
-            processing_time=time.time() - start_time
+            processing_time=time.time() - start_time,
         )
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
 
 # ============================================================
 # QUERY GLOBAL (SIN CHAT)
@@ -318,18 +414,38 @@ async def health_check():
 # FASE FUTURA: conectar carpeta a chat
 # ============================================================
 @router.post("/chats/{chat_id}/connect-folder")
-async def connect_chat_to_folder(chat_id: str, data: Dict[str, str]):
+async def connect_folder_endpoint(
+    chat_id: str,
+    files: List[UploadFile] = File(..., description="PDFs provenientes del navegador (webkitdirectory)"),
+):
+    """
+    Conecta un chat a una 'carpeta lógica' de muchos PDFs.
+    El front envía múltiples archivos usando un input type=file con webkitdirectory.
+    """
     chat = chat_manager.get_chat(chat_id)
     if not chat:
         raise HTTPException(status_code=404, detail="Chat no encontrado")
 
-    folder_path = data.get("folder_path")
-    if not folder_path:
-        raise HTTPException(status_code=400, detail="folder_path requerido")
+    if not files:
+        raise HTTPException(status_code=400, detail="Debes seleccionar al menos un archivo PDF.")
 
-    result = documents_service.connect_chat_to_folder(chat_id, folder_path)
+    # Validación rápida del límite
+    pdf_files = [f for f in files if f.filename and f.filename.lower().endswith(".pdf")]
+    if len(pdf_files) == 0:
+        raise HTTPException(status_code=400, detail="No se recibieron PDFs válidos.")
+
+    if len(pdf_files) > settings.MAX_PDFS_PER_FOLDER:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Límite máximo de {settings.MAX_PDFS_PER_FOLDER} PDFs por carpeta.",
+        )
+
+    result = documents_service.connect_chat_to_folder(chat_id, pdf_files)
+
+    if result.get("status") != "ok":
+        raise HTTPException(status_code=400, detail=result.get("detail", "No se pudo conectar la carpeta"))
+
     return result
-
 
 # ============================================================
 #               SSE EVENTS (WORKSPACE REALTIME)

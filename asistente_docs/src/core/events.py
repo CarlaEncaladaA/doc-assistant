@@ -2,7 +2,6 @@
 import asyncio
 from typing import Any, AsyncGenerator, Dict, List
 
-
 class EventBus:
     """
     Bus simple para eventos SSE.
@@ -12,12 +11,14 @@ class EventBus:
     def __init__(self):
         self._subscribers: List[asyncio.Queue] = []
 
-    async def publish(self, event: Dict[str, Any]):
-        # manda el evento a todos los queues
+    # AHORA ES SINCRÓNICO
+    def publish(self, event: Dict[str, Any]) -> None:
+        """Envía el evento a todos los suscriptores actuales."""
         for q in list(self._subscribers):
             try:
                 q.put_nowait(event)
             except Exception:
+                # Si un subscriber está roto, lo ignoramos
                 pass
 
     async def subscribe(self) -> AsyncGenerator[Dict[str, Any], None]:
@@ -31,7 +32,6 @@ class EventBus:
             # remover al desconectar
             if q in self._subscribers:
                 self._subscribers.remove(q)
-
 
 # Singleton global
 event_bus = EventBus()

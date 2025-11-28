@@ -3,7 +3,7 @@ Vector store management for document embeddings
 """
 import pickle
 from pathlib import Path
-from typing import List, Dict, Optional
+from typing import Dict, Any, List, Optional
 from datetime import datetime
 
 from langchain_community.vectorstores import FAISS
@@ -212,3 +212,60 @@ class VectorStoreManager:
                 "exists": self.document_exists(doc_id)
             })
         return sorted(result, key=lambda x: x["created_at"], reverse=True)
+    
+        # ======================================================
+    #  METADATOS DE DOCUMENTO
+    # ======================================================
+    def get_document_metadata(self, doc_id: str) -> Optional[Dict[str, Any]]:
+        """
+        Devuelve el diccionario de metadatos de un documento:
+        {
+            "filename": str,
+            "created_at": str,
+            "num_chunks": int,
+            "total_chars": int
+        }
+        """
+        return self._metadata_cache.get(doc_id)
+
+    # ======================================================
+    #  ÍNDICE A NIVEL DE CARPETA (DOC-LEVEL)
+    # ======================================================
+    def _get_folder_vector_db_path(self, folder_id: str) -> Path:
+        """
+        Carpeta donde se almacena el índice FAISS a nivel de documento
+        para una carpeta conectada.
+        """
+        return settings.VECTOR_DB_DIR / "folders" / folder_id
+
+    def create_folder_doc_index(self, folder_id: str, docs: List[Document]) -> FAISS:
+        """
+        Crea un índice FAISS de 'documentos representativos' para una carpeta.
+        Cada Document debe tener en metadata["doc_id"] el ID del documento real.
+        """
+        embeddings = self.get_embeddings()
+        vector_store = FAISS.from_documents(docs, embeddings)
+
+        folder_path = self._get_folder_vector_db_path(folder_id)
+        folder_path.mkdir(parents=True, exist_ok=True)
+        vector_store.save_local(str(folder_path))
+
+        return vector_store
+
+    def load_folder_doc_index(self, folder_id: str) -> Optional[FAISS]:
+        """
+        Carga el índice FAISS a nivel de documento para una carpeta conectada.
+        """
+        folder_path = self._get_folder_vector_db_path(folder_id)
+        if not folder_path.exists():
+            return None
+
+        try:
+            embeddings = self.get_embeddings()
+            return FAISS.load_local(
+                str(folder_path),
+                embeddings,
+                allow_dangerous_deserialization=True,
+            )
+        except Exception:
+            return None

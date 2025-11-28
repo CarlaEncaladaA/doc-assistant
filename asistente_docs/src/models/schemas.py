@@ -7,15 +7,26 @@ from pydantic import BaseModel, Field
 
 class QueryRequest(BaseModel):
     """Request schema for document queries"""
-    question: str = Field(..., min_length=1, description="The question to ask about the documents")
-    doc_ids: Optional[List[str]] = Field(None, description="Specific document IDs to query (if None, query all)")
+    question: str = Field(
+        ...,
+        min_length=1,
+        description="Pregunta que se hace sobre los documentos",
+    )
+    doc_ids: Optional[List[str]] = Field(
+        None,
+        description="IDs específicos de documentos (si None, usa los del chat o todos)"
+    )
+    use_global_faiss: bool = Field(
+        default=False,
+        description="Si es True, fuerza a usar el índice FAISS global (modo /query)"
+    )
 
 class QueryResponse(BaseModel):
     """Response schema for document queries"""
-    answer: str = Field(..., description="The answer to the question")
-    sources: List[str] = Field(default_factory=list, description="Source documents used")
-    doc_count: int = Field(..., description="Number of documents searched")
-    processing_time: float = Field(..., description="Time taken to process the query in seconds")
+    answer: str = Field(..., description="Respuesta generada por el modelo")
+    sources: List[str] = Field(default_factory=list, description="Archivos fuente usados")
+    doc_count: int = Field(..., description="Número de documentos considerados")
+    processing_time: float = Field(..., description="Tiempo de procesamiento en segundos")
 
 class UploadResponse(BaseModel):
     """Response schema for document uploads"""

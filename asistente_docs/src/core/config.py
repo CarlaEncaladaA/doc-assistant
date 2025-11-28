@@ -12,7 +12,7 @@ class Settings:
     """Application settings and configuration"""
 
     # ====== REMOTE / LOCAL LLM API ======
-    LOCAL_API_URL: str = "http://172.18.72.222:11500/api/generate"
+    LOCAL_API_URL: str = "http://172.18.64.138:11500/api/generate"
     DEFAULT_MODEL: str = "gemma3:12b"
 
     # ====== SERVER ======
@@ -41,10 +41,22 @@ class Settings:
     LLM_TIMEOUT: float = 300.0  # 5 minutos
 
     # ====== CHAT STORAGE ======
-    CHAT_STORAGE: str = "json"   # luego se puede cambiar a "mongo"
-    MONGO_URI: str = "mongodb://localhost:27017"
-    MONGO_DB_NAME: str = "asistente_docs"
-    MONGO_CHAT_COLLECTION: str = "chats"
+    CHAT_STORAGE: str = "mongo"   # Se puede cambiar a JSON  para que se guarde de manera local los chats con CHAT_STORAGE = "mongo"
+    MONGO_URI: str = os.getenv("MONGO_URI", "mongodb://localhost:27017")
+    MONGO_DB_NAME: str = os.getenv("MONGO_DB_NAME", "asistente_docs")
+    MONGO_CHAT_COLLECTION: str = os.getenv("MONGO_CHAT_COLLECTION", "chats")
+    
+    # ======================================================
+    # LÍMITES PARA COLECCIONES Y CARPETAS
+    # ======================================================
+    # Cargar PDF (colección por chat)
+    MAX_PDFS_PER_CHAT: int = 30
+    MAX_CHUNKS_PER_CHAT: int = 10_000
+
+    # Conectar carpeta (servidor de documentos)
+    MAX_PDFS_PER_FOLDER: int = 1000
+    FOLDER_TOP_DOCS: int = 10      # n.º máx. de documentos candidatos por consulta
+    FOLDER_TOP_CHUNKS: int = 20    # n.º de chunks máx. para el LLM
 
     @classmethod
     def create_directories(cls) -> None:

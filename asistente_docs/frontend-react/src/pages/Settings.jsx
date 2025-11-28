@@ -1,10 +1,10 @@
 export default function SettingsPage({ theme, onToggleTheme, onBack }) {
     return (
         <div
-            className="h-full w-full flex flex-col px-8 py-6"
+            className="h-full w-full flex flex-col px-8 py-6 overflow-y-auto"
             style={{
-                background: "var(--bg)",
-                color: "var(--text)",
+            background: "var(--bg)",
+            color: "var(--text)",
             }}
         >
             {/* HEADER */}

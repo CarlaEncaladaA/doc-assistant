@@ -28,6 +28,26 @@ export default function Workspace() {
         setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2500);
     };
 
+        // ───────────────────────────────────────────────
+    // Utilidades de fecha para Workspaces
+    // ───────────────────────────────────────────────
+    const formatWorkspaceDate = (isoString) => {
+        if (!isoString) return "";
+        const date = new Date(isoString);
+        if (Number.isNaN(date.getTime())) return "";
+        // Ejemplo: "27 nov"
+        return date
+            .toLocaleDateString("es-EC", { day: "2-digit", month: "short" })
+            .replace(".", "");
+    };
+
+    const getWorkspaceLabel = (ws) => {
+        const name = ws.name || ws.title || `Workspace ${ws.id}`;
+        const rawDate = ws.updated_at || ws.created_at;
+        const short = formatWorkspaceDate(rawDate);
+        return short ? `${name} – ${short}` : name;
+    };
+
     // ───────────────────────────────────────────────
     // Cargar documentos y workspaces
     // ───────────────────────────────────────────────
@@ -56,22 +76,39 @@ export default function Workspace() {
     // ───────────────────────────────────────────────
     const createWorkspace = async () => {
         try {
+            // 1) Pedir nombre al usuario antes de crear
+            const suggested = `Workspace ${workspaces.length + 1}`;
+            const rawName = window.prompt(
+                "Nombre para el nuevo workspace:",
+                suggested
+            );
+
+            const name = (rawName || "").trim();
+            if (!name) {
+                // usuario canceló o dejó vacío -> no hacemos nada
+                return;
+            }
+
+            // 2) Crear workspace vacío en backend
             const res = await fetch(`${API_BASE}/workspaces`, { method: "POST" });
+            if (!res.ok) {
+                throw new Error("No se pudo crear el workspace");
+            }
             const ws = await res.json();
 
-            // asignar nombre automático
-            const autoName = `Workspace ${workspaces.length + 1}`;
-
-            setCurrentWorkspace(ws);
-            setWorkspaceTitle(autoName);
-
-            // Guardar inmediatamente título
+            // 3) Guardar inmediatamente el nombre (y título legacy) en backend
+            const patchBody = { name, title: name };
             await fetch(`${API_BASE}/workspaces/${ws.id}`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ title: autoName }),
+                body: JSON.stringify(patchBody),
             });
 
+            const mergedWs = { ...ws, ...patchBody };
+
+            // 4) Actualizar estado local
+            setCurrentWorkspace(mergedWs);
+            setWorkspaceTitle(name);
             setActiveDocs([]);
             setActiveId(null);
 
@@ -79,6 +116,7 @@ export default function Workspace() {
             loadWorkspaces();
         } catch (e) {
             console.error(e);
+            pushToast("⚠️ Error al crear workspace");
         }
     };
 
@@ -88,8 +126,15 @@ export default function Workspace() {
     const saveWorkspace = async () => {
         if (!currentWorkspace?.id) return;
 
+        const effectiveTitle =
+            workspaceTitle ||
+            currentWorkspace?.name ||
+            currentWorkspace?.title ||
+            null;
+
         const patch = {
-            title: workspaceTitle,
+            name: effectiveTitle,
+            title: effectiveTitle,
             tabs: activeDocs.map((d) => ({
                 doc_id: d.id,
                 filename: d.filename,
@@ -120,7 +165,9 @@ export default function Workspace() {
                 .slice(0, MAX_TABS);
 
             setCurrentWorkspace(full);
-            setWorkspaceTitle(full.title || "");
+            setWorkspaceTitle(
+                full.name || full.title || ""
+            );
             setActiveDocs(tabs);
             setActiveId(full.active_tab || tabs[0]?.id || null);
 
@@ -203,9 +250,9 @@ export default function Workspace() {
     // RENDER UI
     // ───────────────────────────────────────────────
     return (
-        <div className="w-full h-full flex bg-[var(--bg-main)]">
-            {/* LEFT */}
-            <div className="flex-1 flex flex-col p-4 gap-3">
+        <div className="w-full h-full flex bg-[var(--bg-main)] overflow-hidden">
+            {/* LEFT (panel de workspaces + PDFs) */}
+            <div className="flex-1 flex flex-col p-4 gap-3 overflow-hidden">
 
                 {/* HEADER */}
                 <div className="flex items-center gap-2">
@@ -238,14 +285,17 @@ export default function Workspace() {
                         }}
                     >
                         <option value="">
-                            {currentWorkspace?.title || "Abrir workspace..."}
+                            {currentWorkspace?.name ||
+                                currentWorkspace?.title ||
+                                "Abrir workspace..."}
                         </option>
 
                         {workspaces.map((ws) => (
                             <option key={ws.id} value={ws.id}>
-                                {ws.title || `Workspace ${ws.id}`}
+                                {getWorkspaceLabel(ws)}
                             </option>
                         ))}
+
                     </select>
 
                     {/* SAVE */}
@@ -267,85 +317,93 @@ export default function Workspace() {
                     )}
                 </div>
 
-                {/* TITLE + DATE */}
-                {currentWorkspace && (
-                    <div
-                        className="px-3 py-2 rounded-xl shadow-sm flex flex-col gap-1"
-                        style={{
-                            background: "var(--bg-soft)",
-                            border: "1px solid var(--border-soft)",
-                            color: "var(--text)",
-                        }}
-                    >
-                        <input
-                            type="text"
-                            value={workspaceTitle}
-                            onChange={(e) => setWorkspaceTitle(e.target.value)}
-                            placeholder="Título del workspace..."
-                            className="w-full bg-transparent outline-none text-base"
-                        />
+                {/* BLOQUE INFERIOR: ocupa el espacio restante */}
+                <div className="flex-1 flex flex-col gap-3 min-h-0">
 
+                    {/* TITLE + DATE */}
+                    {currentWorkspace && (
                         <div
-                            className="text-xs"
-                            style={{ color: "var(--text-soft)" }}
-                        >
-                            Creado:{" "}
-                            {new Date(currentWorkspace.created_at).toLocaleString(
-                                "es-EC",
-                                {
-                                    hour12: false,
-                                    year: "numeric",
-                                    month: "short",
-                                    day: "numeric",
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                }
-                            )}
-                        </div>
-                    </div>
-                )}
-
-                {/* LISTA DE DOCUMENTOS */}
-                <div className="rounded-2xl p-3 flex gap-2 flex-wrap card-soft">
-                    {documents.length === 0 && (
-                        <div className="text-sm" style={{ color: "var(--text-soft)" }}>
-                            No hay documentos aún.
-                        </div>
-                    )}
-
-                    {documents.map((doc) => (
-                        <button
-                            key={doc.id}
-                            onClick={() => openDocTab(doc)}
-                            className="px-2 py-1 rounded-lg text-sm"
+                            className="px-3 py-2 rounded-xl shadow-sm flex flex-col gap-1"
                             style={{
-                                background: "var(--bg-main)",
+                                background: "var(--bg-soft)",
                                 border: "1px solid var(--border-soft)",
                                 color: "var(--text)",
                             }}
                         >
-                            {doc.filename}
-                        </button>
-                    ))}
-                </div>
+                            <input
+                                type="text"
+                                value={workspaceTitle}
+                                onChange={(e) => setWorkspaceTitle(e.target.value)}
+                                placeholder="Título del workspace..."
+                                className="w-full bg-transparent outline-none text-base"
+                            />
 
-                {/* TABS + PDF VIEWER */}
-                <div className="flex-1 min-h-0 card-soft">
-                    <PDFWorkspaceTabs
-                        activeDocs={activeDocs}
-                        activeId={activeId}
-                        onSelectDoc={(id) => {
-                            setActiveId(id);
-                            setTimeout(saveWorkspace, 50);
-                        }}
-                        onCloseDoc={closeDocTab}
-                    />
+                            <div
+                                className="text-xs"
+                                style={{ color: "var(--text-soft)" }}
+                            >
+                                Creado:{" "}
+                                {new Date(currentWorkspace.created_at).toLocaleString(
+                                    "es-EC",
+                                    {
+                                        hour12: false,
+                                        year: "numeric",
+                                        month: "short",
+                                        day: "numeric",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                    }
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* LISTA DE DOCUMENTOS */}
+                    <div className="rounded-2xl p-3 flex gap-2 flex-wrap card-soft">
+                        {documents.length === 0 && (
+                            <div className="text-sm" style={{ color: "var(--text-soft)" }}>
+                                No hay documentos aún.
+                            </div>
+                        )}
+
+                        {documents.map((doc) => (
+                            <button
+                                key={doc.id}
+                                onClick={() => openDocTab(doc)}
+                                className="px-2 py-1 rounded-lg text-sm"
+                                style={{
+                                    background: "var(--bg-main)",
+                                    border: "1px solid var(--border-soft)",
+                                    color: "var(--text)",
+                                }}
+                            >
+                                {doc.filename}
+                            </button>
+                        ))}
+                    </div>
+
+                    {/* TABS + PDF VIEWER */}
+                    <div className="flex-1 min-h-0 card-soft overflow-hidden">
+                        <div className="w-full h-full overflow-y-auto">
+                            <PDFWorkspaceTabs
+                                activeDocs={activeDocs}
+                                activeId={activeId}
+                                onSelectDoc={(id) => {
+                                    setActiveId(id);
+                                    setTimeout(saveWorkspace, 50);
+                                }}
+                                onCloseDoc={closeDocTab}
+                            />
+                        </div>
+                    </div>
                 </div>
             </div>
 
             {/* RIGHT PANEL — QUERYBOX */}
-            <div className="w-[420px] h-full">
-                <WorkspaceQueryBox activeDocId={activeId} />
+            <div className="w-[420px] h-full border-l border-[var(--border-soft)] flex flex-col overflow-hidden">
+                <div className="flex-1 overflow-y-auto">
+                    <WorkspaceQueryBox activeDocId={activeId} />
+                </div>
             </div>
 
             {/* TOASTS */}
