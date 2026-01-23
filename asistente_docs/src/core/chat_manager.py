@@ -33,9 +33,60 @@ class ChatManager:
             self.repo: ChatRepository = ChatRepositoryMongo()
 
     # --------------------------------------------------
+    # Helper interno: auto-nombres "Chat sin título – N"
+    # --------------------------------------------------
+    def _generate_untitled_title(self) -> str:
+        """
+        Genera un nombre del tipo:
+        "Chat sin título – 1", "Chat sin título – 2", etc.
+        a partir de los títulos existentes.
+        """
+        base = "Chat sin título"
+        chats = self.list_chats()
+        max_num = 0
+
+        for ch in chats:
+            title = (ch.get("title") or "").strip()
+            if not title.startswith(base):
+                continue
+
+            # Extraer la parte numérica después de "Chat sin título"
+            suffix = title[len(base):].lstrip(" -–")
+            if not suffix:
+                continue
+
+            num_str = ""
+            for c in suffix:
+                if c.isdigit():
+                    num_str += c
+                else:
+                    break
+
+            if not num_str:
+                continue
+
+            try:
+                n = int(num_str)
+            except ValueError:
+                continue
+
+            if n > max_num:
+                max_num = n
+
+        return f"{base} – {max_num + 1}"
+
+    # --------------------------------------------------
     # Chats básicos
     # --------------------------------------------------
     def create_chat(self, title: str = "Nuevo chat") -> str:
+        """
+        Crea un chat.
+
+        - Si desde el frontend llaman con un título (ej. al usar "Nuevo chat"),
+          se guarda ese título.
+        - Si se crea sin título explícito y el usuario empieza a escribir,
+          el nombre se autogenera en add_message (Ticket 7).
+        """
         return self.repo.create_chat(title)
 
     def get_chat(self, chat_id: str) -> Optional[Dict[str, Any]]:
@@ -47,13 +98,33 @@ class ChatManager:
     def delete_chat(self, chat_id: str) -> bool:
         return self.repo.delete_chat(chat_id)
 
+    def rename_chat(self, chat_id: str, title: str) -> None:
+        """
+        Renombrar explícitamente un chat (acción desde la UI).
+
+        Se usa, por ejemplo, cuando el usuario edita el nombre
+        en la lista de "CHATS REGISTRADOS".
+        """
+        clean = (title or "").strip()
+        if not clean:
+            return
+        self.repo.update_chat_title(chat_id, clean)
+
     # --------------------------------------------------
     # Mensajes
     # --------------------------------------------------
     def add_message(self, chat_id: str, message: Dict[str, Any]) -> None:
         """
         Normaliza el mensaje (asegurando timestamp),
-        lo guarda y, si es el primer mensaje de usuario, genera un título.
+        lo guarda y, si es el primer mensaje de usuario en un chat
+        sin nombre "real", genera un título (Ticket 7).
+
+        Lógica de auto-título:
+        - Si el chat tenía título por defecto ("Nuevo chat" o vacío)
+          y este es el primer mensaje de usuario:
+            - Si hay texto, se toma el snippet (hasta 60 chars).
+            - Si no hay texto, se genera "Chat sin título – N".
+        - Si el chat ya tenía un título manual, NO se lo pisa.
         """
         existing_chat = self.get_chat(chat_id)
         existing_messages = existing_chat.get("messages", []) if existing_chat else []
@@ -67,13 +138,23 @@ class ChatManager:
 
         # TÍTULO AUTOMÁTICO: primer mensaje de usuario
         if msg["type"] == "user" and len(existing_messages) == 0:
-            raw = (msg["text"] or "").strip().replace("\n", " ")
-            if raw:
-                title = raw[:60]
-            else:
-                title = "Chat sin título"
+            # Título actualmente guardado
+            current_title = (
+                (existing_chat.get("title") or "").strip() if existing_chat else ""
+            )
 
-            self.repo.update_chat_title(chat_id, title)
+            # Solo auto-renombramos si aún está con título genérico
+            if not current_title or current_title.lower() == "nuevo chat":
+                raw = (msg["text"] or "").strip().replace("\n", " ")
+
+                if raw:
+                    # snippet del primer mensaje (tu lógica original)
+                    title = raw[:60]
+                else:
+                    # si el mensaje está vacío, usar "Chat sin título – N"
+                    title = self._generate_untitled_title()
+
+                self.repo.update_chat_title(chat_id, title)
 
     # --------------------------------------------------
     # Documentos asociados
@@ -85,6 +166,9 @@ class ChatManager:
         filename: str,
         chunks_created: int = 0,
     ) -> None:
+        """
+        Asocia un documento a un chat (guardando metadata básica).
+        """
         doc_ref = {
             "id": doc_id,
             "filename": filename,
@@ -95,8 +179,8 @@ class ChatManager:
 
     def get_documents_for_chat(self, chat_id: str) -> List[str]:
         return self.repo.get_documents_for_chat(chat_id)
-    
-        # --------------------------------------------------
+
+    # --------------------------------------------------
     # Carpeta asociada al chat (servidor de PDFs)
     # --------------------------------------------------
     def set_chat_folder(self, chat_id: str, folder_id: str) -> bool:

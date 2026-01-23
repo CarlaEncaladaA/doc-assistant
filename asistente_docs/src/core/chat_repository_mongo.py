@@ -27,6 +27,7 @@ class ChatRepositoryMongo(ChatRepository):
         "title": "Nuevo chat",
         "created_at": "iso8601",
         "updated_at": "iso8601",
+        "last_used_at": "iso8601",
         "messages": [
             {"type": "...", "text": "...", "ts": "iso8601"}
         ],
@@ -46,6 +47,8 @@ class ChatRepositoryMongo(ChatRepository):
         try:
             self.col.create_index([("id", ASCENDING)], unique=True)
             self.col.create_index([("updated_at", DESCENDING)])
+            # Nuevo índice para ordenar por último uso
+            self.col.create_index([("last_used_at", DESCENDING)])
         except Exception:
             pass
 
@@ -66,6 +69,8 @@ class ChatRepositoryMongo(ChatRepository):
             "title": title,
             "created_at": now,
             "updated_at": now,
+            # Nuevo campo: último uso (inicia igual que created_at/updated_at)
+            "last_used_at": now,
             "messages": [],
             "documents": [],
             "document_ids": [],
@@ -75,7 +80,12 @@ class ChatRepositoryMongo(ChatRepository):
         return chat_id
 
     def list_chats(self) -> List[Dict[str, Any]]:
-        return list(self.col.find({}, {"_id": 0}).sort("updated_at", DESCENDING))
+        # Ordenar primero por last_used_at (si existe) y luego por updated_at
+        return list(
+            self.col.find({}, {"_id": 0}).sort(
+                [("last_used_at", DESCENDING), ("updated_at", DESCENDING)]
+            )
+        )
 
     def get_chat(self, chat_id: str) -> Optional[Dict[str, Any]]:
         return self.col.find_one({"id": chat_id}, {"_id": 0})
@@ -85,12 +95,15 @@ class ChatRepositoryMongo(ChatRepository):
         return res.deleted_count > 0
 
     def update_chat_title(self, chat_id: str, title: str) -> None:
+        now = self._now()
         self.col.update_one(
             {"id": chat_id},
             {
                 "$set": {
                     "title": title,
-                    "updated_at": self._now(),
+                    "updated_at": now,
+                    # Renombrar también cuenta como "uso" del chat
+                    "last_used_at": now,
                 }
             },
         )
@@ -99,6 +112,8 @@ class ChatRepositoryMongo(ChatRepository):
     # Mensajes
     # ------------------------------------------------------
     def add_message(self, chat_id: str, msg: Dict[str, Any]) -> None:
+        now = self._now()
+        ts = msg.get("ts") or now
         self.col.update_one(
             {"id": chat_id},
             {
@@ -106,10 +121,13 @@ class ChatRepositoryMongo(ChatRepository):
                     "messages": {
                         "type": msg.get("type"),
                         "text": msg.get("text", ""),
-                        "ts": msg.get("ts") or self._now(),
+                        "ts": ts,
                     }
                 },
-                "$set": {"updated_at": self._now()},
+                "$set": {
+                    "updated_at": now,
+                    "last_used_at": now,  # enviar mensaje actualiza último uso
+                },
             },
         )
 
@@ -118,8 +136,12 @@ class ChatRepositoryMongo(ChatRepository):
     # ------------------------------------------------------
     def add_document(self, chat_id: str, doc: Dict[str, Any]) -> None:
         doc_id = doc.get("id")
+        now = self._now()
         update: Dict[str, Any] = {
-            "$set": {"updated_at": self._now()},
+            "$set": {
+                "updated_at": now,
+                "last_used_at": now,  # asociar documento también cuenta como uso
+            },
         }
 
         if doc_id:
@@ -132,11 +154,15 @@ class ChatRepositoryMongo(ChatRepository):
         self.col.update_one({"id": chat_id}, update)
 
     def add_document_to_chat(self, chat_id: str, doc_id: str) -> None:
+        now = self._now()
         self.col.update_one(
             {"id": chat_id},
             {
                 "$addToSet": {"document_ids": doc_id},
-                "$set": {"updated_at": self._now()},
+                "$set": {
+                    "updated_at": now,
+                    "last_used_at": now,
+                },
             },
         )
 
@@ -156,6 +182,7 @@ class ChatRepositoryMongo(ChatRepository):
         return ids
 
     def remove_document_from_chat(self, chat_id: str, doc_id: str) -> bool:
+        now = self._now()
         res = self.col.update_one(
             {"id": chat_id},
             {
@@ -163,7 +190,10 @@ class ChatRepositoryMongo(ChatRepository):
                     "document_ids": doc_id,
                     "documents": {"id": doc_id},
                 },
-                "$set": {"updated_at": self._now()},
+                "$set": {
+                    "updated_at": now,
+                    "last_used_at": now,
+                },
             },
         )
         return res.modified_count > 0
@@ -172,12 +202,14 @@ class ChatRepositoryMongo(ChatRepository):
     # Carpeta asociada (fase futura)
     # ------------------------------------------------------
     def set_chat_folder(self, chat_id: str, folder_path: str) -> bool:
+        now = self._now()
         res = self.col.update_one(
             {"id": chat_id},
             {
                 "$set": {
                     "folder_path": folder_path,
-                    "updated_at": self._now(),
+                    "updated_at": now,
+                    "last_used_at": now,
                 }
             },
         )

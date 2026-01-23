@@ -10,7 +10,6 @@ from fastapi.responses import StreamingResponse
 import json
 from fastapi import APIRouter
 from ..core.events import event_bus
-from ..core.workspace_manager import WorkspaceManager
 
 from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks,  File
 from langchain.chains import RetrievalQA
@@ -25,7 +24,6 @@ from ..core.chat_manager import ChatManager
 from ..services.documents_service import DocumentsService
 from ..core.config import settings
 from ..core.vector_store import VectorStoreManager
-from ..core.workspace_manager import WorkspaceManager
 from ..models.schemas import QueryRequest, QueryResponse
 from ..models.llm import LocalAPILLM
 from langchain.chains import RetrievalQA
@@ -43,8 +41,6 @@ chat_manager = ChatManager()
 documents_service = DocumentsService()
 
 global_faiss = GlobalFaissManager()
-
-workspace_manager = WorkspaceManager()
 
 router = APIRouter()
 
@@ -157,9 +153,29 @@ async def delete_document(doc_id: str):
 # CHATS
 # ============================================================
 @router.post("/chats", response_model=dict)
-async def create_chat():
-    chat_id = chat_manager.create_chat()
-    return {"chat_id": chat_id}
+async def create_chat(payload: Optional[Dict[str, Any]] = None):
+    """
+    Crea un chat.
+
+    - Si el frontend envía { "title": "..." } o { "name": "..." },
+        se usa ese valor como nombre inicial del chat.
+    - Si no envía nada, se usa "Nuevo chat" como título genérico
+        y luego ChatManager.add_message se encargará de auto-nombrarlo
+        cuando el usuario escriba por primera vez.
+    """
+    title: Optional[str] = None
+    if payload:
+        title = payload.get("title") or payload.get("name")
+
+    if title:
+        title = title.strip()
+
+    if not title:
+        title = "Nuevo chat"
+
+    chat_id = chat_manager.create_chat(title)
+    # devolvemos también el título por comodidad del frontend
+    return {"chat_id": chat_id, "title": title}
 
 
 @router.get("/chats", response_model=list)
@@ -175,13 +191,34 @@ async def get_chat(chat_id: str):
     return chat
 
 
+@router.patch("/chats/{chat_id}", response_model=dict)
+async def rename_chat(chat_id: str, payload: Dict[str, Any]):
+    """
+    Renombra un chat existente.
+
+    Espera:
+        - { "title": "Nuevo nombre" }
+        o
+        - { "name": "Nuevo nombre" }
+    """
+    chat = chat_manager.get_chat(chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat no encontrado")
+
+    new_title = (payload.get("title") or payload.get("name") or "").strip()
+    if not new_title:
+        raise HTTPException(status_code=400, detail="Título no válido")
+
+    chat_manager.rename_chat(chat_id, new_title)
+    return {"id": chat_id, "title": new_title}
+
+
 @router.delete("/chats/{chat_id}", response_model=dict)
 async def delete_chat(chat_id: str):
     ok = chat_manager.delete_chat(chat_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Chat no encontrado")
     return {"message": f"Chat {chat_id} eliminado"}
-
 
 # ============================================================
 # UPLOAD ASYNC CON BACKGROUND TASK
@@ -446,52 +483,3 @@ async def connect_folder_endpoint(
         raise HTTPException(status_code=400, detail=result.get("detail", "No se pudo conectar la carpeta"))
 
     return result
-
-# ============================================================
-#               SSE EVENTS (WORKSPACE REALTIME)
-# ============================================================
-@router.get("/events/workspace")
-async def workspace_events():
-    async def event_stream():
-        async for ev in event_bus.subscribe():
-            yield f"data: {json.dumps(ev)}\n\n"
-
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
-
-
-# ============================================================
-#               WORKSPACES CRUD (MongoDB)
-# ============================================================
-@router.post("/workspaces", response_model=dict)
-async def create_workspace():
-    ws = workspace_manager.create_workspace()
-    return ws
-
-
-@router.get("/workspaces", response_model=list)
-async def list_workspaces():
-    return workspace_manager.list_workspaces()
-
-
-@router.get("/workspaces/{workspace_id}", response_model=dict)
-async def get_workspace(workspace_id: str):
-    ws = workspace_manager.get_workspace(workspace_id)
-    if not ws:
-        raise HTTPException(status_code=404, detail="Workspace no encontrado")
-    return ws
-
-
-@router.patch("/workspaces/{workspace_id}", response_model=dict)
-async def patch_workspace(workspace_id: str, patch: Dict[str, Any]):
-    ok = workspace_manager.update_workspace(workspace_id, patch)
-    if not ok:
-        raise HTTPException(status_code=404, detail="Workspace no encontrado")
-    return {"status": "ok"}
-
-
-@router.delete("/workspaces/{workspace_id}", response_model=dict)
-async def delete_workspace(workspace_id: str):
-    ok = workspace_manager.delete_workspace(workspace_id)
-    if not ok:
-        raise HTTPException(status_code=404, detail="Workspace no encontrado")
-    return {"status": "deleted"}

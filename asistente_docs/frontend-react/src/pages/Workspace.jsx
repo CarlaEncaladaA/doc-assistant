@@ -2,9 +2,11 @@
 import { useEffect, useState, useRef } from "react";
 import PDFWorkspaceTabs from "../components/documents/PDFWorkspaceTabs";
 import WorkspaceQueryBox from "../components/documents/WorkspaceQueryBox";
+import ModalPDF from "../components/documents/ModalPDF";
 
 const API_BASE = import.meta.env.VITE_API_URL;
 const MAX_TABS = 15;
+const MAX_UPLOAD_WORKSPACE = 10; // límite de PDFs por subida
 
 export default function Workspace() {
     const [documents, setDocuments] = useState([]);
@@ -17,6 +19,10 @@ export default function Workspace() {
     const [workspaceTitle, setWorkspaceTitle] = useState("");
     const [toasts, setToasts] = useState([]);
 
+    const [showUploadModal, setShowUploadModal] = useState(false);
+    const [isUploading, setIsUploading] = useState(false);
+    const [uploadError, setUploadError] = useState("");
+
     const eventsRef = useRef(null);
 
     // ───────────────────────────────────────────────
@@ -26,26 +32,6 @@ export default function Workspace() {
         const id = Date.now();
         setToasts((t) => [...t, { id, msg }]);
         setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2500);
-    };
-
-        // ───────────────────────────────────────────────
-    // Utilidades de fecha para Workspaces
-    // ───────────────────────────────────────────────
-    const formatWorkspaceDate = (isoString) => {
-        if (!isoString) return "";
-        const date = new Date(isoString);
-        if (Number.isNaN(date.getTime())) return "";
-        // Ejemplo: "27 nov"
-        return date
-            .toLocaleDateString("es-EC", { day: "2-digit", month: "short" })
-            .replace(".", "");
-    };
-
-    const getWorkspaceLabel = (ws) => {
-        const name = ws.name || ws.title || `Workspace ${ws.id}`;
-        const rawDate = ws.updated_at || ws.created_at;
-        const short = formatWorkspaceDate(rawDate);
-        return short ? `${name} – ${short}` : name;
     };
 
     // ───────────────────────────────────────────────
@@ -76,39 +62,20 @@ export default function Workspace() {
     // ───────────────────────────────────────────────
     const createWorkspace = async () => {
         try {
-            // 1) Pedir nombre al usuario antes de crear
-            const suggested = `Workspace ${workspaces.length + 1}`;
-            const rawName = window.prompt(
-                "Nombre para el nuevo workspace:",
-                suggested
-            );
-
-            const name = (rawName || "").trim();
-            if (!name) {
-                // usuario canceló o dejó vacío -> no hacemos nada
-                return;
-            }
-
-            // 2) Crear workspace vacío en backend
             const res = await fetch(`${API_BASE}/workspaces`, { method: "POST" });
-            if (!res.ok) {
-                throw new Error("No se pudo crear el workspace");
-            }
             const ws = await res.json();
 
-            // 3) Guardar inmediatamente el nombre (y título legacy) en backend
-            const patchBody = { name, title: name };
+            const autoName = `Workspace ${workspaces.length + 1}`;
+
+            setCurrentWorkspace(ws);
+            setWorkspaceTitle(autoName);
+
             await fetch(`${API_BASE}/workspaces/${ws.id}`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(patchBody),
+                body: JSON.stringify({ title: autoName }),
             });
 
-            const mergedWs = { ...ws, ...patchBody };
-
-            // 4) Actualizar estado local
-            setCurrentWorkspace(mergedWs);
-            setWorkspaceTitle(name);
             setActiveDocs([]);
             setActiveId(null);
 
@@ -116,7 +83,6 @@ export default function Workspace() {
             loadWorkspaces();
         } catch (e) {
             console.error(e);
-            pushToast("⚠️ Error al crear workspace");
         }
     };
 
@@ -126,15 +92,8 @@ export default function Workspace() {
     const saveWorkspace = async () => {
         if (!currentWorkspace?.id) return;
 
-        const effectiveTitle =
-            workspaceTitle ||
-            currentWorkspace?.name ||
-            currentWorkspace?.title ||
-            null;
-
         const patch = {
-            name: effectiveTitle,
-            title: effectiveTitle,
+            title: workspaceTitle,
             tabs: activeDocs.map((d) => ({
                 doc_id: d.id,
                 filename: d.filename,
@@ -165,9 +124,7 @@ export default function Workspace() {
                 .slice(0, MAX_TABS);
 
             setCurrentWorkspace(full);
-            setWorkspaceTitle(
-                full.name || full.title || ""
-            );
+            setWorkspaceTitle(full.title || "");
             setActiveDocs(tabs);
             setActiveId(full.active_tab || tabs[0]?.id || null);
 
@@ -232,6 +189,77 @@ export default function Workspace() {
     };
 
     // ───────────────────────────────────────────────
+    // Agregar PDFs al Workspace (abre modal)
+    // ───────────────────────────────────────────────
+    const handleAddPdfsClick = () => {
+        if (!currentWorkspace?.id) {
+            pushToast("Primero crea o abre un workspace");
+            return;
+        }
+        setUploadError("");
+        setShowUploadModal(true);
+    };
+
+    const handleFilesSelected = async (e) => {
+        const allFiles = Array.from(e.target.files || []);
+        if (!allFiles.length) return;
+
+        const pdfs = allFiles.filter((f) =>
+            f.name.toLowerCase().endsWith(".pdf")
+        );
+
+        if (!pdfs.length) {
+            setUploadError("Solo se aceptan archivos PDF.");
+            e.target.value = "";
+            return;
+        }
+
+        const limited = pdfs.slice(0, MAX_UPLOAD_WORKSPACE);
+
+        setIsUploading(true);
+        setUploadError("");
+
+        const uploadedDocs = [];
+
+        try {
+            for (const file of limited) {
+                const formData = new FormData();
+                formData.append("file", file);
+
+                const res = await fetch(`${API_BASE}/upload`, {
+                    method: "POST",
+                    body: formData,
+                });
+
+                if (!res.ok) {
+                    console.error("Error al subir PDF", await res.text());
+                    pushToast(`Error al subir ${file.name}`);
+                    continue;
+                }
+
+                const data = await res.json();
+                uploadedDocs.push({
+                    id: data.document_id,
+                    filename: data.filename,
+                });
+            }
+
+            if (uploadedDocs.length) {
+                await loadDocs();
+                uploadedDocs.forEach((doc) => openDocTab(doc));
+            }
+
+            setShowUploadModal(false);
+        } catch (err) {
+            console.error(err);
+            setUploadError("Ocurrió un error al subir los archivos.");
+        } finally {
+            setIsUploading(false);
+            e.target.value = "";
+        }
+    };
+
+    // ───────────────────────────────────────────────
     // INIT
     // ───────────────────────────────────────────────
     useEffect(() => {
@@ -251,12 +279,11 @@ export default function Workspace() {
     // ───────────────────────────────────────────────
     return (
         <div className="w-full h-full flex bg-[var(--bg-main)] overflow-hidden">
-            {/* LEFT (panel de workspaces + PDFs) */}
+            {/* LEFT */}
             <div className="flex-1 flex flex-col p-4 gap-3 overflow-hidden">
 
                 {/* HEADER */}
                 <div className="flex items-center gap-2">
-
                     {/* New Workspace */}
                     <button
                         onClick={createWorkspace}
@@ -285,18 +312,29 @@ export default function Workspace() {
                         }}
                     >
                         <option value="">
-                            {currentWorkspace?.name ||
-                                currentWorkspace?.title ||
-                                "Abrir workspace..."}
+                            {currentWorkspace?.title || "Abrir workspace..."}
                         </option>
 
                         {workspaces.map((ws) => (
                             <option key={ws.id} value={ws.id}>
-                                {getWorkspaceLabel(ws)}
+                                {ws.title || `Workspace ${ws.id}`}
                             </option>
                         ))}
-
                     </select>
+
+                    {/* AGREGAR PDFs AL WORKSPACE */}
+                    <button
+                        onClick={handleAddPdfsClick}
+                        disabled={!currentWorkspace?.id}
+                        className="px-3 py-2 rounded-xl text-sm font-medium shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                        style={{
+                            background: "var(--bg-soft)",
+                            border: "1px solid var(--border-soft)",
+                            color: "var(--text)",
+                        }}
+                    >
+                        Agregar PDFs al workspace
+                    </button>
 
                     {/* SAVE */}
                     {currentWorkspace?.id && (
@@ -317,85 +355,55 @@ export default function Workspace() {
                     )}
                 </div>
 
-                {/* BLOQUE INFERIOR: ocupa el espacio restante */}
-                <div className="flex-1 flex flex-col gap-3 min-h-0">
+                {/* TITLE + DATE */}
+                {currentWorkspace && (
+                    <div
+                        className="px-3 py-2 rounded-xl shadow-sm flex flex-col gap-1"
+                        style={{
+                            background: "var(--bg-soft)",
+                            border: "1px solid var(--border-soft)",
+                            color: "var(--text)",
+                        }}
+                    >
+                        <input
+                            type="text"
+                            value={workspaceTitle}
+                            onChange={(e) => setWorkspaceTitle(e.target.value)}
+                            placeholder="Título del workspace..."
+                            className="w-full bg-transparent outline-none text-base"
+                        />
 
-                    {/* TITLE + DATE */}
-                    {currentWorkspace && (
                         <div
-                            className="px-3 py-2 rounded-xl shadow-sm flex flex-col gap-1"
-                            style={{
-                                background: "var(--bg-soft)",
-                                border: "1px solid var(--border-soft)",
-                                color: "var(--text)",
-                            }}
+                            className="text-xs"
+                            style={{ color: "var(--text-soft)" }}
                         >
-                            <input
-                                type="text"
-                                value={workspaceTitle}
-                                onChange={(e) => setWorkspaceTitle(e.target.value)}
-                                placeholder="Título del workspace..."
-                                className="w-full bg-transparent outline-none text-base"
-                            />
-
-                            <div
-                                className="text-xs"
-                                style={{ color: "var(--text-soft)" }}
-                            >
-                                Creado:{" "}
-                                {new Date(currentWorkspace.created_at).toLocaleString(
-                                    "es-EC",
-                                    {
-                                        hour12: false,
-                                        year: "numeric",
-                                        month: "short",
-                                        day: "numeric",
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                    }
-                                )}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* LISTA DE DOCUMENTOS */}
-                    <div className="rounded-2xl p-3 flex gap-2 flex-wrap card-soft">
-                        {documents.length === 0 && (
-                            <div className="text-sm" style={{ color: "var(--text-soft)" }}>
-                                No hay documentos aún.
-                            </div>
-                        )}
-
-                        {documents.map((doc) => (
-                            <button
-                                key={doc.id}
-                                onClick={() => openDocTab(doc)}
-                                className="px-2 py-1 rounded-lg text-sm"
-                                style={{
-                                    background: "var(--bg-main)",
-                                    border: "1px solid var(--border-soft)",
-                                    color: "var(--text)",
-                                }}
-                            >
-                                {doc.filename}
-                            </button>
-                        ))}
-                    </div>
-
-                    {/* TABS + PDF VIEWER */}
-                    <div className="flex-1 min-h-0 card-soft overflow-hidden">
-                        <div className="w-full h-full overflow-y-auto">
-                            <PDFWorkspaceTabs
-                                activeDocs={activeDocs}
-                                activeId={activeId}
-                                onSelectDoc={(id) => {
-                                    setActiveId(id);
-                                    setTimeout(saveWorkspace, 50);
-                                }}
-                                onCloseDoc={closeDocTab}
-                            />
+                            Creado:{" "}
+                            {new Date(currentWorkspace.created_at).toLocaleString(
+                                "es-EC",
+                                {
+                                    hour12: false,
+                                    year: "numeric",
+                                    month: "short",
+                                    day: "numeric",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                }
+                            )}
                         </div>
                     </div>
+                )}
+
+                {/* TABS + PDF VIEWER */}
+                <div className="flex-1 min-h-0 card-soft">
+                    <PDFWorkspaceTabs
+                        activeDocs={activeDocs}
+                        activeId={activeId}
+                        onSelectDoc={(id) => {
+                            setActiveId(id);
+                            setTimeout(saveWorkspace, 50);
+                        }}
+                        onCloseDoc={closeDocTab}
+                    />
                 </div>
             </div>
 
@@ -421,6 +429,56 @@ export default function Workspace() {
                     </div>
                 ))}
             </div>
+
+            {/* MODAL PDFs WORKSPACE */}
+            <ModalPDF open={showUploadModal} onClose={() => setShowUploadModal(false)}>
+                <h2 className="text-base font-semibold mb-2">
+                    Agregar PDFs al Workspace
+                </h2>
+                <p className="text-xs mb-3" style={{ color: "var(--text-soft)" }}>
+                    Selecciona hasta {MAX_UPLOAD_WORKSPACE} archivos PDF para este workspace.
+                </p>
+
+                <label
+                    className="w-full border border-dashed rounded-xl p-6 text-center cursor-pointer text-sm mb-2"
+                    style={{
+                        borderColor: "var(--border-soft)",
+                        background: "var(--bg-main)",
+                        color: "var(--text)",
+                    }}
+                >
+                    {isUploading ? "Subiendo archivos..." : "Haz clic aquí o arrastra tus PDFs"}
+                    <input
+                        type="file"
+                        accept="application/pdf"
+                        multiple
+                        className="hidden"
+                        onChange={handleFilesSelected}
+                        disabled={isUploading}
+                    />
+                </label>
+
+                {uploadError && (
+                    <div className="text-xs mb-2" style={{ color: "var(--danger)" }}>
+                        {uploadError}
+                    </div>
+                )}
+
+                <div className="flex justify-end gap-2 mt-2">
+                    <button
+                        onClick={() => setShowUploadModal(false)}
+                        className="px-3 py-1 rounded-lg text-sm"
+                        disabled={isUploading}
+                        style={{
+                            background: "var(--bg-main)",
+                            border: "1px solid var(--border-soft)",
+                            color: "var(--text)",
+                        }}
+                    >
+                        Cancelar
+                    </button>
+                </div>
+            </ModalPDF>
         </div>
     );
 }

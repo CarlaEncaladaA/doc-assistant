@@ -96,20 +96,29 @@ class VectorStoreManager:
         except:
             return None
 
-    # ----------------------------------------------------------
+        # ----------------------------------------------------------
     # FAISS combinado (fallback global)
     # ----------------------------------------------------------
     def get_combined_vector_store(self, doc_ids: List[str]) -> Optional[FAISS]:
+        """
+        Construye un índice combinado a partir de varios doc_ids.
+        Ignora silenciosamente los documentos cuyo índice FAISS no exista
+        o no se pueda cargar. Devuelve None solo si ninguno se pudo cargar.
+        """
         if not doc_ids:
             return None
 
-        base = self.load_vector_store(doc_ids[0])
-        if base is None:
-            return None
+        base: Optional[FAISS] = None
 
-        for d in doc_ids[1:]:
-            store = self.load_vector_store(d)
-            if store is not None:
+        for doc_id in doc_ids:
+            store = self.load_vector_store(doc_id)
+            if store is None:
+                # índice de este doc no existe o está corrupto -> lo ignoramos
+                continue
+
+            if base is None:
+                base = store
+            else:
                 base.merge_from(store)
 
         return base

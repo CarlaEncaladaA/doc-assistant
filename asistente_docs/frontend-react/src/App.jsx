@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import Sidebar from "./components/layout/Sidebar";
 import Home from "./pages/Home";
 import SettingsPage from "./pages/Settings";
-import Workspace from "./pages/Workspace";
 
 export default function App() {
   const getInitialTheme = () => {
@@ -11,13 +10,17 @@ export default function App() {
   };
 
   const [theme, setTheme] = useState(getInitialTheme);
-  const [view, setView] = useState("chat"); // chat | workspace | settings
+  const [view, setView] = useState("chat"); // chat | settings
 
   const [chatKey, setChatKey] = useState(0);
   const [activeChatId, setActiveChatId] = useState(null);
 
   const [chatsVersion, setChatsVersion] = useState(0);
+  const [newChatTitle, setNewChatTitle] = useState(null); //  para pasar nombre al crear chat
 
+    // ───────────────────────────────────────────────
+  // Tema claro/oscuro
+  // ───────────────────────────────────────────────
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("theme", theme);
@@ -27,10 +30,20 @@ export default function App() {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
 
+    // ───────────────────────────────────────────────
+  // Gestión de chats
+  // ───────────────────────────────────────────────
   const handleNewChat = () => {
+    // Pedir nombre antes de crear el chat
+    const name = window.prompt("Nombre para el nuevo chat:", "");
+    if (!name || !name.trim()) {
+      return; // si cancela o deja vacío, no se crea nada
+    }
+
+    setNewChatTitle(name.trim());
     setActiveChatId(null);
     setView("chat");
-    setChatKey((prev) => prev + 1);
+    setChatKey((prev) => prev + 1); // fuerza a Home a crear un chat nuevo
   };
 
   const handleSelectChat = (chatId) => {
@@ -42,6 +55,7 @@ export default function App() {
   const handleChatCreated = (chatId) => {
     setActiveChatId(chatId);
     setChatsVersion((prev) => prev + 1);
+    setNewChatTitle(null); // ya se usó el título inicial
   };
 
   const handleChatUpdated = () => {
@@ -49,9 +63,12 @@ export default function App() {
     setChatsVersion((prev) => prev + 1);
   };
 
+  // ───────────────────────────────────────────────
+  //Render
+  // ───────────────────────────────────────────────
   return (
     <div
-      className="h-screen flex overflow-hidden"   // ⬅️ pantalla completa, sin scroll global
+      className="h-screen flex overflow-hidden" // pantalla completa, sin scroll global
       style={{
         background: "var(--bg-main)",
         color: "var(--text-main)",
@@ -59,7 +76,6 @@ export default function App() {
     >
       <Sidebar
         onNewChat={handleNewChat}
-        onOpenWorkspace={() => setView("workspace")}
         onOpenSettings={() => setView("settings")}
         activeView={view}
         activeChatId={activeChatId}
@@ -74,10 +90,9 @@ export default function App() {
             selectedChatId={activeChatId}
             onChatCreated={handleChatCreated}
             onChatUpdated={handleChatUpdated}
+            newChatTitle={newChatTitle} // 🔹 se pasa a Home
           />
         )}
-
-        {view === "workspace" && <Workspace />}
 
         {view === "settings" && (
           <SettingsPage

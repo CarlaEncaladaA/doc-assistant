@@ -84,11 +84,11 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
         setStatus(
             selected.length
                 ? {
-                      type: "info",
-                      text: `Has seleccionado ${selected.length} PDF${
-                          selected.length === 1 ? "" : "s"
-                      }. Recuerda que el límite recomendado es de hasta 1000 documentos.`,
-                  }
+                    type: "info",
+                    text: `Has seleccionado ${selected.length} PDF${
+                        selected.length === 1 ? "" : "s"
+                    }. Recuerda que el límite recomendado es de hasta 1000 documentos.`,
+                }
                 : null
         );
         setProgressText(null);
