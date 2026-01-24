@@ -40,6 +40,8 @@ class LocalAPILLM(LLM):
         Compatible con servidor local o servidor remoto.
         """
 
+        if not getattr(settings, "LLM_ENABLED", True):
+            return "🟡 Ollama está desactivado. Puedo recuperar fragmentos, pero no generar respuesta."
         # ------------------------------------------------------
         # Prompt en español, conciso, sin markdown
         # ------------------------------------------------------
@@ -63,7 +65,8 @@ class LocalAPILLM(LLM):
         # Timeout según la configuración
         # ------------------------------------------------------
         timeout = httpx.Timeout(
-            connect=settings.LLM_TIMEOUT,
+            #connect=settings.LLM_TIMEOUT,
+            connect=settings.LLM_CONNECT_TIMEOUT,
             read=settings.LLM_TIMEOUT,
             write=settings.LLM_TIMEOUT,
             pool=settings.LLM_TIMEOUT,

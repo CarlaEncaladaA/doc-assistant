@@ -54,15 +54,9 @@ class DocumentsService:
             pdf_path = Path(pdf_path)
 
             status_dict[doc_id]["status"] = "processing"
-            status_dict[doc_id]["detail"] = "Extrayendo texto y chunks..."
+            status_dict[doc_id]["detail"] = "Procesando PDF y creando embeddings..."
 
-            # Procesar PDF -> doc_id estable + chunks
-            returned_id, chunks = self.processor.process_pdf(pdf_path)
-
-            # Si el processor devolvió otro id, lo respetamos
-            if returned_id and returned_id != doc_id:
-                status_dict[returned_id] = status_dict.pop(doc_id)
-                doc_id = returned_id
+            returned_id, chunks = self.processor.process_pdf(pdf_path, doc_id=doc_id)
 
             num_new_chunks = len(chunks)
 

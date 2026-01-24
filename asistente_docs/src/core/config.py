@@ -7,13 +7,30 @@ from typing import Dict, Any
 
 os.environ['TOKENIZERS_PARALLELISM'] = 'false'
 
-
+# ✅ Cargar .env (opción recomendada)
+try:
+    from dotenv import load_dotenv
+    PROJECT_ROOT = Path(__file__).parent.parent.parent
+    load_dotenv(PROJECT_ROOT / ".env")  # carga variables del .env
+except Exception:
+    # Si no tienes python-dotenv instalado, no rompe el backend
+    PROJECT_ROOT = Path(__file__).parent.parent.parent
+    
+    
 class Settings:
     """Application settings and configuration"""
 
     # ====== REMOTE / LOCAL LLM API ======
-    LOCAL_API_URL: str = "http://172.18.79.35:11500/api/generate"
-    DEFAULT_MODEL: str = "gemma3:12b"
+    #LOCAL_API_URL: str = "http://172.18.79.35:11500/api/generate"
+    #DEFAULT_MODEL: str = "gemma3:12b"
+
+    # ====== REMOTE / LOCAL LLM API ======
+    LLM_ENABLED: bool = os.getenv("LLM_ENABLED", "1") == "1"
+    LOCAL_API_URL: str = os.getenv("LOCAL_API_URL", "http://localhost:11434/api/generate")
+    LLM_CONNECT_TIMEOUT: float = float(os.getenv("LLM_CONNECT_TIMEOUT", "2.0"))
+    LLM_TIMEOUT: float = float(os.getenv("LLM_TIMEOUT", "60.0"))
+
+    DEFAULT_MODEL: str = os.getenv("DEFAULT_MODEL", "gemma3:12b")  # opcional
 
     # ====== SERVER ======
     API_HOST: str = "localhost"
@@ -21,11 +38,11 @@ class Settings:
     WEB_SERVER_PORT: int = 3000
 
     # ====== PROJECT PATHS ======
-    PROJECT_ROOT: Path = Path(__file__).parent.parent.parent
+    #PROJECT_ROOT: Path = Path(__file__).parent.parent.parent
 
-    # Nuevo alias para compatibilidad con FAISS avanzado
+    # ====== PROJECT PATHS ======
+    PROJECT_ROOT: Path = PROJECT_ROOT
     DATA_DIR: Path = PROJECT_ROOT / "data"
-
     UPLOAD_DIR: Path = DATA_DIR / "uploads"
     VECTOR_DB_DIR: Path = DATA_DIR / "vector_dbs"
     CACHE_DIR: Path = DATA_DIR / "cache"
@@ -35,10 +52,9 @@ class Settings:
     EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
     CHUNK_SIZE: int = 1200
     CHUNK_OVERLAP: int = 200
-
     LLM_TEMPERATURE: float = 0.1
     LLM_MAX_TOKENS: int = 500
-    LLM_TIMEOUT: float = 300.0  # 5 minutos
+    #LLM_TIMEOUT: float = 300.0  # 5 minutos
 
     # ====== CHAT STORAGE ======
     CHAT_STORAGE: str = "mongo"   # Se puede cambiar a JSON  para que se guarde de manera local los chats con CHAT_STORAGE = "mongo"
@@ -50,11 +66,11 @@ class Settings:
     # LÍMITES PARA COLECCIONES Y CARPETAS
     # ======================================================
     # Cargar PDF (colección por chat)
-    MAX_PDFS_PER_CHAT: int = 30
+    MAX_PDFS_PER_CHAT: int = 10
     MAX_CHUNKS_PER_CHAT: int = 10_000
 
     # Conectar carpeta (servidor de documentos)
-    MAX_PDFS_PER_FOLDER: int = 1000
+    MAX_PDFS_PER_FOLDER: int = 80
     FOLDER_TOP_DOCS: int = 10      # n.º máx. de documentos candidatos por consulta
     FOLDER_TOP_CHUNKS: int = 20    # n.º de chunks máx. para el LLM
 

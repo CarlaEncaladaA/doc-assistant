@@ -12,7 +12,7 @@ y ofrece métodos de alto nivel usados por las rutas y servicios:
 """
 
 from typing import Dict, Any, List, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 
 from .chat_repository import ChatRepository
 from .chat_repository_mongo import ChatRepositoryMongo
@@ -31,6 +31,16 @@ class ChatManager:
             self.repo: ChatRepository = ChatRepositoryJSON()
         else:
             self.repo: ChatRepository = ChatRepositoryMongo()
+
+    # --------------------------------------------------
+    # Helper interno: ISO UTC con Z (evita desfase horario en frontend)
+    # --------------------------------------------------
+    def _now_iso_utc(self) -> str:
+        """
+        Devuelve timestamp ISO 8601 con timezone UTC explícito (Z).
+        Ejemplo: 2026-01-24T04:09:00.123Z
+        """
+        return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
     # --------------------------------------------------
     # Helper interno: auto-nombres "Chat sin título – N"
@@ -83,9 +93,9 @@ class ChatManager:
         Crea un chat.
 
         - Si desde el frontend llaman con un título (ej. al usar "Nuevo chat"),
-          se guarda ese título.
+            se guarda ese título.
         - Si se crea sin título explícito y el usuario empieza a escribir,
-          el nombre se autogenera en add_message (Ticket 7).
+            el nombre se autogenera en add_message (Ticket 7).
         """
         return self.repo.create_chat(title)
 
@@ -121,7 +131,7 @@ class ChatManager:
 
         Lógica de auto-título:
         - Si el chat tenía título por defecto ("Nuevo chat" o vacío)
-          y este es el primer mensaje de usuario:
+            y este es el primer mensaje de usuario:
             - Si hay texto, se toma el snippet (hasta 60 chars).
             - Si no hay texto, se genera "Chat sin título – N".
         - Si el chat ya tenía un título manual, NO se lo pisa.
@@ -132,7 +142,8 @@ class ChatManager:
         msg = {
             "type": message.get("type"),
             "text": message.get("text", ""),
-            "ts": message.get("ts") or datetime.utcnow().isoformat(),
+            # ✅ Antes: datetime.utcnow().isoformat() (naive, sin TZ) -> causaba desfase
+            "ts": message.get("ts") or self._now_iso_utc(),
         }
         self.repo.add_message(chat_id, msg)
 
@@ -173,7 +184,8 @@ class ChatManager:
             "id": doc_id,
             "filename": filename,
             "chunks": chunks_created,
-            "added_at": datetime.utcnow().isoformat(),
+            # ✅ Antes: datetime.utcnow().isoformat() (naive, sin TZ) -> desfase de hora/fecha
+            "added_at": self._now_iso_utc(),
         }
         self.repo.add_document(chat_id, doc_ref)
 

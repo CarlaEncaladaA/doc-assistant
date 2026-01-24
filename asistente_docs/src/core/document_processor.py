@@ -3,13 +3,14 @@ Document processing and text splitting functionality
 """
 import hashlib
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from langchain_community.document_loaders import PyPDFLoader
 from langchain.text_splitter import CharacterTextSplitter
 from langchain.schema import Document
 
 from .config import settings
+
 
 class DocumentProcessor:
     """Handles PDF loading and text processing"""
@@ -21,17 +22,19 @@ class DocumentProcessor:
         )
 
     def generate_document_id(self, file_path: Path) -> str:
-        """Generate unique ID for a document based on its content"""
-        with open(file_path, 'rb') as f:
-            file_hash = hashlib.md5(f.read()).hexdigest()
-        return file_hash
+        """Generate unique ID for a document based on its content (sin cargar todo a memoria)"""
+        md5 = hashlib.md5()
+        with open(file_path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                md5.update(chunk)
+        return md5.hexdigest()
 
     def load_pdf(self, file_path: Path) -> List[Document]:
         """Load and parse PDF document"""
         if not file_path.exists():
             raise FileNotFoundError(f"PDF file not found: {file_path}")
 
-        if not file_path.suffix.lower() == '.pdf':
+        if file_path.suffix.lower() != ".pdf":
             raise ValueError(f"File must be a PDF: {file_path}")
 
         loader = PyPDFLoader(str(file_path))
@@ -46,12 +49,16 @@ class DocumentProcessor:
         """Split documents into smaller chunks"""
         return self.text_splitter.split_documents(documents)
 
-    def process_pdf(self, file_path: Path) -> tuple[str, List[Document]]:
-        """Complete PDF processing pipeline"""
-        # Generate unique ID
-        doc_id = self.generate_document_id(file_path)
+    def process_pdf(self, file_path: Path, doc_id: Optional[str] = None) -> Tuple[str, List[Document]]:
+        """
+        Complete PDF processing pipeline
 
-        # Load and split documents
+        - Si llega doc_id (upload async), úsalo SIEMPRE (no recalcular).
+        - Si no llega, genera hash (upload sync/global).
+        """
+        if not doc_id:
+            doc_id = self.generate_document_id(file_path)
+
         raw_documents = self.load_pdf(file_path)
         processed_docs = self.split_documents(raw_documents)
 

@@ -30,17 +30,18 @@ export default function App() {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
 
-    // ───────────────────────────────────────────────
+  // ───────────────────────────────────────────────
   // Gestión de chats
   // ───────────────────────────────────────────────
   const handleNewChat = () => {
     // Pedir nombre antes de crear el chat
     const name = window.prompt("Nombre para el nuevo chat:", "");
-    if (!name || !name.trim()) {
-      return; // si cancela o deja vacío, no se crea nada
-    }
+    if (!name || !name.trim()) return; // si cancela o deja vacío, no se crea nada
 
     setNewChatTitle(name.trim());
+
+    localStorage.removeItem("chatId");
+
     setActiveChatId(null);
     setView("chat");
     setChatKey((prev) => prev + 1); // fuerza a Home a crear un chat nuevo
@@ -49,7 +50,7 @@ export default function App() {
   const handleSelectChat = (chatId) => {
     setActiveChatId(chatId);
     setView("chat");
-    setChatKey((prev) => prev + 1);
+    setNewChatTitle(null); // opcional, para evitar residuos
   };
 
   const handleChatCreated = (chatId) => {

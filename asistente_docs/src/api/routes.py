@@ -26,6 +26,7 @@ from ..core.config import settings
 from ..core.vector_store import VectorStoreManager
 from ..models.schemas import QueryRequest, QueryResponse
 from ..models.llm import LocalAPILLM
+from src.utils.llm_fallback import build_answer_without_llm
 from langchain.chains import RetrievalQA
 
 # ⭐ FAISS GLOBAL
@@ -264,8 +265,22 @@ async def upload_document_to_chat_async(
 # ============================================================
 @router.get("/documents/{doc_id}/status")
 def document_status(doc_id: str):
-    return DOC_STATUS.get(doc_id, {"status": "unknown"})
+    data = DOC_STATUS.get(doc_id)
+    if not data:
+        # fallback: si el documento ya existe en la lista real, está listo
+        docs = vector_store_manager.list_documents()
+        if any((d.get("id") == doc_id) for d in docs):
+            return {"doc_id": doc_id, "status": "ready", "detail": "Documento ya procesado."}
+        return {"doc_id": doc_id, "status": "unknown"}
 
+    return {
+        "doc_id": doc_id,
+        "status": data.get("status", "unknown"),
+        "chat_id": data.get("chat_id"),
+        "filename": data.get("filename"),
+        "detail": data.get("detail"),
+        "error": data.get("error"),
+    }
 
 # ============================================================
 # QUERY POR CHAT
@@ -278,98 +293,148 @@ async def query_chat(chat_id: str, request: QueryRequest):
 
     start_time = time.time()
 
+    # ✅ Guardar SIEMPRE el mensaje del usuario al inicio
+    chat_manager.add_message(chat_id, {"type": "user", "text": request.question})
+
     # ¿El chat tiene carpeta conectada?
     folder_id = chat.get("folder_path")  # aquí guardamos folder_id
 
-    # ------------------------------------------------------
-    # MODO 1: Chat conectado a carpeta (servidor de 200–1000 PDFs)
-    # ------------------------------------------------------
-    if folder_id:
-        folder_index = vector_store_manager.load_folder_doc_index(folder_id)
-        if folder_index is None:
-            raise HTTPException(
-                status_code=500,
-                detail="La carpeta conectada aún no tiene índice vectorial disponible.",
-            )
-
-        try:
-            # Selección rápida de documentos candidatos
-            doc_level_results = folder_index.similarity_search(
-                request.question,
-                k=settings.FOLDER_TOP_DOCS,
-            )
-        except Exception as e:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Error al buscar en el índice de carpeta: {e}",
-            )
-
-        doc_ids = list({
-            d.metadata.get("doc_id")
-            for d in doc_level_results
-            if d.metadata.get("doc_id")
-        })
-
-        if not doc_ids:
-            raise HTTPException(
-                status_code=400,
-                detail="No se encontraron documentos relevantes en la carpeta.",
-            )
-
-        vector_store = vector_store_manager.get_combined_vector_store(doc_ids)
-        if vector_store is None:
-            raise HTTPException(
-                status_code=500,
-                detail="Error creando FAISS combinado para la carpeta.",
-            )
-
-    # ------------------------------------------------------
-    # MODO 2: Chat normal con 'Cargar PDF' (colección pequeña/mediana)
-    # ------------------------------------------------------
-    else:
-        # si el front manda doc_ids, usamos esos; si no, todos los del chat
-        req_doc_ids = getattr(request, "doc_ids", None)
-        if req_doc_ids:
-            doc_ids = req_doc_ids
-        else:
-            doc_ids = chat_manager.get_documents_for_chat(chat_id)
-
-        if not doc_ids:
-            raise HTTPException(
-                status_code=400,
-                detail="No hay documentos asociados a este chat.",
-            )
-
-        vector_store = vector_store_manager.get_or_create_chat_vector_store(chat_id, doc_ids)
-        if vector_store is None:
-            raise HTTPException(
-                status_code=500,
-                detail="Error cargando FAISS del chat.",
-            )
-
-    # ------------------------------------------------------
-    # Construir QA chain y responder
-    # ------------------------------------------------------
-    retriever = vector_store.as_retriever(search_kwargs={"k": 2})
-    qa = RetrievalQA.from_chain_type(
-        llm=llm,
-        retriever=retriever,
-        return_source_documents=True,
-    )
-
     try:
-        result = qa.invoke({"query": request.question})
-        answer = result.get("result", "")
-        source_docs = result.get("source_documents", [])
+        # ------------------------------------------------------
+        # MODO 1: Chat conectado a carpeta (servidor de 200–1000 PDFs)
+        # ------------------------------------------------------
+        if folder_id:
+            folder_index = vector_store_manager.load_folder_doc_index(folder_id)
+            if folder_index is None:
+                # ✅ Persistir error
+                chat_manager.add_message(chat_id, {
+                    "type": "error",
+                    "text": "La carpeta conectada aún no tiene índice vectorial disponible."
+                })
+                raise HTTPException(
+                    status_code=500,
+                    detail="La carpeta conectada aún no tiene índice vectorial disponible.",
+                )
 
+            try:
+                doc_level_results = folder_index.similarity_search(
+                    request.question,
+                    k=settings.FOLDER_TOP_DOCS,
+                )
+            except Exception as e:
+                # ✅ Persistir error
+                chat_manager.add_message(chat_id, {
+                    "type": "error",
+                    "text": f"Error al buscar en el índice de carpeta: {e}"
+                })
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Error al buscar en el índice de carpeta: {e}",
+                )
+
+            doc_ids = list({
+                d.metadata.get("doc_id")
+                for d in doc_level_results
+                if d.metadata.get("doc_id")
+            })
+
+            if not doc_ids:
+                # ✅ Persistir error
+                chat_manager.add_message(chat_id, {
+                    "type": "error",
+                    "text": "No se encontraron documentos relevantes en la carpeta."
+                })
+                raise HTTPException(
+                    status_code=400,
+                    detail="No se encontraron documentos relevantes en la carpeta.",
+                )
+
+            vector_store = vector_store_manager.get_combined_vector_store(doc_ids)
+            if vector_store is None:
+                # ✅ Persistir error
+                chat_manager.add_message(chat_id, {
+                    "type": "error",
+                    "text": "Error creando FAISS combinado para la carpeta."
+                })
+                raise HTTPException(
+                    status_code=500,
+                    detail="Error creando FAISS combinado para la carpeta.",
+                )
+
+        # ------------------------------------------------------
+        # MODO 2: Chat normal con 'Cargar PDF' (colección pequeña/mediana)
+        # ------------------------------------------------------
+        else:
+            req_doc_ids = getattr(request, "doc_ids", None)
+            doc_ids = req_doc_ids if req_doc_ids else chat_manager.get_documents_for_chat(chat_id)
+
+            if not doc_ids:
+                # ✅ NUEVO: si hay docs en "processing" para este chat, NO devuelvas 400
+                processing = [
+                    d for d in DOC_STATUS.values()
+                    if d.get("chat_id") == chat_id and d.get("status") == "processing"
+                ]
+
+                if processing:
+                    msg = f"Hay {len(processing)} documento(s) procesándose. Intenta de nuevo en unos segundos."
+                    # Guarda como system (no como error) para no “ensuciar” el chat
+                    chat_manager.add_message(chat_id, {"type": "system", "text": msg})
+
+                    return QueryResponse(
+                        answer=msg,
+                        sources=[],
+                        doc_count=0,
+                        processing_time=time.time() - start_time,
+                    )
+
+                # ✅ Si de verdad no hay docs y tampoco hay procesamiento, ahí sí es error
+                chat_manager.add_message(chat_id, {
+                    "type": "error",
+                    "text": "No hay documentos asociados a este chat."
+                })
+                raise HTTPException(status_code=400, detail="No hay documentos asociados a este chat.")
+
+            vector_store = vector_store_manager.get_or_create_chat_vector_store(chat_id, doc_ids)
+            if vector_store is None:
+                # ✅ Persistir error
+                chat_manager.add_message(chat_id, {
+                    "type": "error",
+                    "text": "Error cargando FAISS del chat."
+                })
+                raise HTTPException(
+                    status_code=500,
+                    detail="Error cargando FAISS del chat.",
+                )
+
+        # ------------------------------------------------------
+        # Construir QA chain y responder
+        # ------------------------------------------------------
+        retriever = vector_store.as_retriever(search_kwargs={"k": 2})
+
+        # ✅ MODO SIN LLM (Ollama apagado)
+        if not getattr(settings, "LLM_ENABLED", True):
+            source_docs = retriever.get_relevant_documents(request.question)
+            answer = build_answer_without_llm(request.question, source_docs, max_snippets=2)
+
+        # ✅ MODO NORMAL (con LLM)
+        else:
+            qa = RetrievalQA.from_chain_type(
+                llm=llm,
+                retriever=retriever,
+                return_source_documents=True,
+            )
+            result = qa.invoke({"query": request.question})
+            answer = result.get("result", "")
+            source_docs = result.get("source_documents", [])
+
+        # -------- fuentes ----------
         sources = []
         for s in source_docs:
             src = s.metadata.get("source", None)
             if src:
                 sources.append(Path(src).name)
 
-        # Persistir mensajes
-        chat_manager.add_message(chat_id, {"type": "user", "text": request.question})
+        # ✅ Guardar respuesta IA (user ya se guardó arriba)
         chat_manager.add_message(chat_id, {"type": "ai", "text": answer})
 
         return QueryResponse(
@@ -379,10 +444,17 @@ async def query_chat(chat_id: str, request: QueryRequest):
             processing_time=time.time() - start_time,
         )
 
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException as he:
+        # ✅ NO convertir a 500: respeta el status original
+        # (si ya guardamos error arriba, no repitas)
+        raise he
 
-# ============================================================
+    except Exception as e:
+        # ✅ Guardar error inesperado
+        chat_manager.add_message(chat_id, {"type": "error", "text": str(e)})
+        raise HTTPException(status_code=500, detail=str(e))
+    
+# ============================================================  
 # QUERY GLOBAL (SIN CHAT)
 # ============================================================
 @router.post("/query", response_model=QueryResponse)
@@ -418,9 +490,14 @@ async def query_all_docs(request: QueryRequest):
             return_source_documents=True
         )
 
-        result = qa.invoke({"query": request.question})
-        answer = result.get("result", "")
-        source_docs = result.get("source_documents", [])
+        if not getattr(settings, "LLM_ENABLED", True):
+            source_docs = retriever.get_relevant_documents(request.question)
+            answer = build_answer_without_llm(request.question, source_docs, max_snippets=2)
+        else:
+            qa = RetrievalQA.from_chain_type(llm=llm, retriever=retriever, return_source_documents=True)
+            result = qa.invoke({"query": request.question})
+            answer = result.get("result", "")
+            source_docs = result.get("source_documents", [])
 
         sources = []
         for s in source_docs:
