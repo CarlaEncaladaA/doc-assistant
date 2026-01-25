@@ -389,11 +389,6 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
                     type: "system",
                     text: `Carpeta conectada correctamente (${count} PDFs indexados).`,
                 });
-
-                // 🔹 refrescar documentos asociados / workspace
-                if (typeof onDocumentsUpdated === "function") {
-                    onDocumentsUpdated();
-                }
             }}
         />
         </>

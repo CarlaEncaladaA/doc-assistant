@@ -14,6 +14,7 @@ from .chat_repository import ChatRepository
 from .chat_repository_mongo import ChatRepositoryMongo
 from .chat_repository_json import ChatRepositoryJSON
 from .config import settings
+from .faiss_manager import FaissManager
 
 
 class ChatManager:
@@ -94,6 +95,11 @@ class ChatManager:
         return self.repo.list_chats()
 
     def delete_chat(self, chat_id: str) -> bool:
+        # Eliminar el índice FAISS asociado al chat
+        faiss_manager = FaissManager()
+        faiss_manager.delete_chat_index(chat_id)
+
+        # Eliminar el chat del repositorio
         return self.repo.delete_chat(chat_id)
 
     def rename_chat(self, chat_id: str, title: str) -> None:

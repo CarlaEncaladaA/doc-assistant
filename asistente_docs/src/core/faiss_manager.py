@@ -41,3 +41,11 @@ class FaissManager:
 
         faiss.merge_into(current, doc_index, shift_ids=True)
         self.save_chat_index(chat_id, current)
+
+    def delete_chat_index(self, chat_id: str):
+        """
+        Elimina el índice FAISS asociado a un chat.
+        """
+        path = self.chat_index_path(chat_id)
+        if path.exists():
+            path.unlink()

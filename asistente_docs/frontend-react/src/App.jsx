@@ -34,17 +34,18 @@ export default function App() {
   // Gestión de chats
   // ───────────────────────────────────────────────
   const handleNewChat = () => {
-    // Pedir nombre antes de crear el chat
-    const name = window.prompt("Nombre para el nuevo chat:", "");
-    if (!name || !name.trim()) return; // si cancela o deja vacío, no se crea nada
+    // Save the current chat session (if needed, implement save logic here)
+    console.log("Saving current chat session...");
 
-    setNewChatTitle(name.trim());
+    // Automatically create a new chat with a default name
+    const defaultName = "Nuevo chat";
+    setNewChatTitle(defaultName);
 
     localStorage.removeItem("chatId");
 
     setActiveChatId(null);
     setView("chat");
-    setChatKey((prev) => prev + 1); // fuerza a Home a crear un chat nuevo
+    setChatKey((prev) => prev + 1); // forces Home to create a new chat
   };
 
   const handleSelectChat = (chatId) => {
@@ -63,6 +64,17 @@ export default function App() {
     // Se llama cuando se genera el título automático (primer mensaje)
     setChatsVersion((prev) => prev + 1);
   };
+
+  // ───────────────────────────────────────────────
+  // Efectos
+  // ───────────────────────────────────────────────
+  useEffect(() => {
+    // Crear un nuevo chat automáticamente al cargar la app
+    if (!activeChatId) {
+      setNewChatTitle("Nuevo chat");
+      setChatKey((prev) => prev + 1); // Fuerza la creación de un nuevo chat
+    }
+  }, []);
 
   // ───────────────────────────────────────────────
   //Render

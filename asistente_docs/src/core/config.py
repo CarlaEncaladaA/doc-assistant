@@ -73,6 +73,12 @@ class Settings:
     MAX_PDFS_PER_FOLDER: int = 80
     FOLDER_TOP_DOCS: int = 10      # n.º máx. de documentos candidatos por consulta
     FOLDER_TOP_CHUNKS: int = 20    # n.º de chunks máx. para el LLM
+    
+    # ======================================================
+    # FOLDER INGESTION - SECURE PATH CONFIG
+    # ======================================================
+    PDF_ROOT_DIR: Path = Path(os.getenv("PDF_ROOT_DIR", str(PROJECT_ROOT / "data" / "pdf_library")))
+    DOCUMENTS_REGISTRY_PATH: Path = DATA_DIR / "documents_registry.json"
 
     # ======================================================
     # SESIONES

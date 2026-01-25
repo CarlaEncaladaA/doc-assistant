@@ -10,7 +10,6 @@ from langchain.schema import Document
 
 from ..core import settings, DocumentProcessor, VectorStoreManager
 from ..core.chat_manager import ChatManager
-from ..core.events import event_bus
 
 
 class DocumentsService:
@@ -47,18 +46,19 @@ class DocumentsService:
         Se ejecuta en background:
         - procesa pdf
         - crea faiss por documento
-        - conecta doc al chat en Mongo
+        - conecta doc al chat en Mongo/JSON
         - actualiza status
         - actualiza índice FAISS por chat (colección)
         """
         try:
-            # Asegurarnos de que sea Path aunque llegue como string
             pdf_path = Path(pdf_path)
 
             status_dict[doc_id]["status"] = "processing"
             status_dict[doc_id]["detail"] = "Procesando PDF y creando embeddings..."
 
+            # doc_id estable (NO cambiarlo)
             returned_id, chunks = self.processor.process_pdf(pdf_path, doc_id=doc_id)
+            _ = returned_id  # por compatibilidad (se ignora)
 
             num_new_chunks = len(chunks)
 
@@ -68,7 +68,6 @@ class DocumentsService:
             existing_doc_ids = self.chat_manager.get_documents_for_chat(chat_id) or []
             is_new_doc_for_chat = doc_id not in existing_doc_ids
 
-            # Sumar chunks de documentos ya asociados al chat
             total_existing_chunks = 0
             for existing_id in existing_doc_ids:
                 meta = self.vector_store_manager.get_document_metadata(session_id, existing_id)
@@ -87,7 +86,7 @@ class DocumentsService:
                     f"Este chat ya alcanzó el límite de documentos "
                     f"({settings.MAX_PDFS_PER_CHAT}) o de chunks "
                     f"({settings.MAX_CHUNKS_PER_CHAT}). "
-                    "Crea un nuevo chat o usa la opción 'Conectar carpeta'."
+                    "Crea un nuevo chat o reduce documentos."
                 )
                 try:
                     if pdf_path.exists():
@@ -132,28 +131,13 @@ class DocumentsService:
             try:
                 self.vector_store_manager.merge_doc_into_chat_store(session_id, chat_id, doc_id)
             except Exception:
-                # No romper el flujo si el cache falla
                 pass
 
             # --------------------------------------------------
-            # 5) Marcar como listo + notificar por SSE
+            # 5) Marcar como listo (SSE eliminado)
             # --------------------------------------------------
             status_dict[doc_id]["status"] = "ready"
             status_dict[doc_id]["detail"] = "Documento procesado correctamente."
-
-            try:
-                event_bus.publish(
-                    {
-                        "type": "document_ready",
-                        "event": "documents_updated",  # <- para Workspace
-                        "chat_id": chat_id,
-                        "doc_id": doc_id,
-                        "filename": filename,
-                        "chunks": num_new_chunks,
-                    }
-                )
-            except Exception:
-                pass
 
         except Exception as e:
             status_dict[doc_id]["status"] = "error"
@@ -166,35 +150,71 @@ class DocumentsService:
             except Exception:
                 pass
 
+<<<<<<< HEAD
     def delete_document(self, session_id: str, doc_id: str) -> bool:
         # TODO: aquí deberías llamar a vector_store_manager.delete_document()
         # y a chat_manager.remove_document_from_all_chats(doc_id)
+=======
+    def delete_document(self, doc_id: str) -> bool:
+        """
+        Borra:
+        - vector store del documento (si existe método)
+        - referencias del doc en chats (si existe método)
+        - archivos físicos en uploads (doc_id.pdf o doc_id_*)
+        """
+>>>>>>> b90f43c (Update chat workflow)
         try:
-            event_bus.publish(
-                {
-                    "type": "document_deleted",
-                    "event": "documents_updated",
-                    "doc_id": doc_id,
-                }
-            )
+            # 1) eliminar vectorstore (según el nombre disponible en tu clase)
+            vsm = self.vector_store_manager
+            if hasattr(vsm, "delete_document"):
+                vsm.delete_document(doc_id)
+            elif hasattr(vsm, "delete_vector_store"):
+                vsm.delete_vector_store(doc_id)
+            elif hasattr(vsm, "delete_vectorstore"):
+                vsm.delete_vectorstore(doc_id)
+
+            # 2) quitar doc de todos los chats
+            cm = self.chat_manager
+            if hasattr(cm, "remove_document_from_all_chats"):
+                cm.remove_document_from_all_chats(doc_id)
+
+            # 3) borrar archivos físicos
+            # - uploads/{doc_id}.pdf
+            # - uploads/{doc_id}_<filename>.pdf
+            # - (opcional) si guardaste en subcarpetas, podrías ampliar con rglob
+            candidates = []
+            candidates.append(self.upload_dir / f"{doc_id}.pdf")
+            candidates.extend(self.upload_dir.glob(f"{doc_id}_*"))
+
+            for p in candidates:
+                try:
+                    if p.exists() and p.is_file():
+                        p.unlink()
+                except Exception:
+                    pass
+
+            return True
         except Exception:
+<<<<<<< HEAD
             pass
         try:
             self.vector_store_manager.delete_vector_store(session_id, doc_id)
         except Exception:
             pass
         return True
+=======
+            return False
+>>>>>>> b90f43c (Update chat workflow)
 
     def connect_chat_to_folder(self, session_id: str, chat_id: str, files: List[UploadFile]) -> Dict[str, Any]:
         """
         Conecta un chat a una 'carpeta lógica' formada por muchos PDFs.
+        (SSE/Workspace eliminado: no hay event_bus / no hay streaming)
         """
-        # Filtrar solo PDFs válidos
         pdf_files = [
             f for f in files
             if f.filename and f.filename.lower().endswith(".pdf")
         ]
-
         total_files = len(pdf_files)
 
         if total_files == 0:
@@ -224,118 +244,50 @@ class DocumentsService:
         processed_ok = 0
         processed_total = 0
 
-        # Notificar inicio de procesamiento
-        try:
-            event_bus.publish({
-                "type": "folder_start",
-                "chat_id": chat_id,
-                "folder_id": folder_id,
-                "total": total_files,
-            })
-        except Exception:
-            pass
-
         for file in pdf_files:
             processed_total += 1
             filename = os.path.basename(file.filename)
 
-            # Guardar PDF en disco dentro de la carpeta lógica
             dest_path = base_folder_dir / filename
             try:
                 with open(dest_path, "wb") as buffer:
                     shutil.copyfileobj(file.file, buffer)
             except Exception:
-                # seguir con los demás archivos
                 continue
 
-            # Procesar PDF -> doc_id + chunks (usando Path, no str)
             try:
                 doc_id, chunks = self.processor.process_pdf(dest_path)
             except Exception:
-                try:
-                    event_bus.publish({
-                        "type": "folder_progress",
-                        "chat_id": chat_id,
-                        "folder_id": folder_id,
-                        "processed": processed_total,
-                        "ok": processed_ok,
-                        "filename": filename,
-                        "status": "error",
-                    })
-                except Exception:
-                    pass
                 continue
 
             if not doc_id:
                 doc_id = dest_path.stem
 
-            # Crear FAISS individual si no existe
             try:
                 if not self.vector_store_manager.document_exists(session_id, doc_id):
                     self.vector_store_manager.create_vector_store(session_id, doc_id, chunks, filename)
             except Exception:
-                try:
-                    event_bus.publish({
-                        "type": "folder_progress",
-                        "chat_id": chat_id,
-                        "folder_id": folder_id,
-                        "processed": processed_total,
-                        "ok": processed_ok,
-                        "filename": filename,
-                        "status": "error_index",
-                    })
-                except Exception:
-                    pass
                 continue
 
-            # Documento representativo para índice de carpeta
-            summary_text = " ".join(c.page_content for c in chunks[:3])
-            if not summary_text:
-                summary_text = f"Contenido del documento {filename}"
+            summary_text = " ".join(c.page_content for c in chunks[:3]) or f"Contenido del documento {filename}"
 
             folder_docs.append(
                 Document(
                     page_content=summary_text[:1000],
-                    metadata={
-                        "doc_id": doc_id,
-                        "filename": filename,
-                    },
+                    metadata={"doc_id": doc_id, "filename": filename},
                 )
             )
             processed_ok += 1
 
-            try:
-                event_bus.publish({
-                    "type": "folder_progress",
-                    "chat_id": chat_id,
-                    "folder_id": folder_id,
-                    "processed": processed_total,
-                    "ok": processed_ok,
-                    "filename": filename,
-                    "status": "ok",
-                })
-            except Exception:
-                pass
-
         if not folder_docs:
-            try:
-                event_bus.publish({
-                    "type": "folder_error",
-                    "chat_id": chat_id,
-                    "folder_id": folder_id,
-                    "detail": "No se pudo procesar ningún PDF de la carpeta.",
-                })
-            except Exception:
-                pass
-
             return {
                 "status": "error",
                 "detail": "No se pudo procesar ningún PDF de la carpeta.",
                 "chat_id": chat_id,
             }
 
-        # Crear índice FAISS a nivel de documento para la carpeta
         try:
+<<<<<<< HEAD
             self.vector_store_manager.create_folder_doc_index(session_id, folder_id, folder_docs)
         except Exception as e:
             try:
@@ -348,27 +300,17 @@ class DocumentsService:
             except Exception:
                 pass
 
+=======
+            self.vector_store_manager.create_folder_doc_index(folder_id, folder_docs)
+        except Exception:
+>>>>>>> b90f43c (Update chat workflow)
             return {
                 "status": "error",
                 "detail": "Ocurrió un problema al crear el índice de la carpeta.",
                 "chat_id": chat_id,
             }
 
-        # Asociar carpeta al chat
         self.chat_manager.set_chat_folder(chat_id, folder_id)
-
-        # Notificar carpeta conectada / terminada
-        try:
-            event_bus.publish({
-                "type": "folder_done",
-                "event": "documents_updated",  # <- para Workspace
-                "chat_id": chat_id,
-                "folder_id": folder_id,
-                "files_processed": processed_ok,
-                "total": total_files,
-            })
-        except Exception:
-            pass
 
         return {
             "status": "ok",

@@ -1,11 +1,15 @@
 """API route handlers for the Document Assistant."""
 import json
+<<<<<<< HEAD
 import shutil
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+=======
+from fastapi import APIRouter
+>>>>>>> b90f43c (Update chat workflow)
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
@@ -14,6 +18,22 @@ from langchain.chains import RetrievalQA
 from ..core import DocumentProcessor
 from ..core.chat_manager import ChatManager
 from ..core.config import settings
+<<<<<<< HEAD
+=======
+from ..core.vector_store import VectorStoreManager
+from ..models.schemas import (
+    QueryRequest,
+    QueryResponse,
+    ConnectFolderRequest,
+    ConnectFolderResponse,
+)
+from ..models.llm import LocalAPILLM
+from src.utils.llm_fallback import build_answer_without_llm
+from langchain.chains import RetrievalQA
+from ..core.folder_connector import FolderConnector
+
+# ⭐ FAISS GLOBAL
+>>>>>>> b90f43c (Update chat workflow)
 from ..core.global_faiss_manager import GlobalFaissManager
 from ..core.session import session_manager
 from ..core.vector_store import VectorStoreManager
@@ -29,6 +49,7 @@ document_processor = DocumentProcessor()
 vector_store_manager = VectorStoreManager()
 llm = LocalAPILLM()
 chat_manager = ChatManager()
+folder_connector = FolderConnector()
 documents_service = DocumentsService()
 global_faiss = GlobalFaissManager()
 
@@ -92,6 +113,64 @@ async def list_documents(request: Request, response: Response):
     return [DocumentInfo(**d) for d in docs]
 
 
+<<<<<<< HEAD
+=======
+# ============================================================
+# 🆕 CONNECT LOCAL FOLDER OF PDFs ENDPOINT
+# ============================================================
+@router.post("/documents/connect-folder", response_model=ConnectFolderResponse)
+async def connect_folder(request: ConnectFolderRequest):
+    """
+    Connect a local folder of PDFs to a chat.
+    
+    Securely resolves folder paths within PDF_ROOT_DIR.
+    Uses file hashing for deduplication to avoid re-indexing.
+    Associates existing documents to the chat; creates new ones as needed.
+    
+    Args:
+        request: ConnectFolderRequest with chat_id, relative_folder, etc.
+        
+    Returns:
+        ConnectFolderResponse with detailed per-file status and summary
+        
+    Raises:
+        HTTPException(404): Chat not found
+        HTTPException(400): Invalid folder path or validation error
+    """
+    # Validate chat exists
+    chat = chat_manager.get_chat(request.chat_id)
+    if not chat:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    
+    try:
+        response = folder_connector.connect_folder_to_chat(
+            chat_id=request.chat_id,
+            relative_folder=request.relative_folder,
+            collection=request.collection,
+            recursive=request.recursive,
+            reindex=request.reindex,
+            chat_manager=chat_manager,
+            vector_store_manager=vector_store_manager,
+        )
+        
+        # Return response with optional error handling
+        if response.errors and response.added == 0 and response.associated_existing == 0:
+            # All files failed
+            raise HTTPException(
+                status_code=400,
+                detail=f"Failed to process folder: {response.errors[0]['error']}"
+            )
+        
+        return response
+        
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Server error: {str(e)}")
+
+
+# 🔹 NUEVO: Endpoint para servir el PDF físico por doc_id
+>>>>>>> b90f43c (Update chat workflow)
 @router.get("/files/{doc_id}")
 async def get_document_file(doc_id: str):
     pdf_path = settings.UPLOAD_DIR / f"{doc_id}.pdf"
@@ -145,7 +224,9 @@ async def create_chat(payload: Optional[Dict[str, Any]] = None):
 
 @router.get("/chats", response_model=list)
 async def list_chats():
-    return chat_manager.list_chats()
+    # Crear un nuevo chat con un nombre genérico
+    chat_id = chat_manager.create_chat("Nuevo chat")
+    return [{"chat_id": chat_id, "title": "Nuevo chat"}]
 
 
 @router.get("/chats/{chat_id}", response_model=dict)

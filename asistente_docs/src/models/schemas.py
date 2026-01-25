@@ -57,3 +57,59 @@ class ErrorResponse(BaseModel):
     error: str = Field(..., description="Error message")
     detail: Optional[str] = Field(None, description="Detailed error information")
     timestamp: datetime = Field(default_factory=datetime.now, description="Error timestamp")
+
+
+# ============================================================
+# FOLDER CONNECTOR SCHEMAS
+# ============================================================
+
+class ConnectFolderRequest(BaseModel):
+    """Request schema for connecting a folder of PDFs"""
+    chat_id: str = Field(..., description="Target chat ID")
+    relative_folder: str = Field(
+        ...,
+        description="Relative folder path inside PDF_ROOT_DIR (e.g., 'academic', 'research/papers')",
+    )
+    collection: Optional[str] = Field(
+        None,
+        description="Optional collection tag for grouping documents (defaults to folder name)",
+    )
+    recursive: bool = Field(
+        default=True,
+        description="If True, search recursively for PDFs; otherwise only direct children",
+    )
+    reindex: bool = Field(
+        default=False,
+        description="If True, force reindex even if file hash matches an existing document",
+    )
+
+
+class DocumentStatus(BaseModel):
+    """Status of a single document in folder connection"""
+    doc_id: str = Field(..., description="Unique document ID")
+    filename: str = Field(..., description="Original filename")
+    collection: str = Field(..., description="Collection/category tag")
+    status: str = Field(
+        ...,
+        description="Status: 'added' (new), 'associated' (existing), or 'error'",
+    )
+    chunks_count: int = Field(
+        default=0, description="Number of text chunks created (0 if associated/error)"
+    )
+
+
+class ConnectFolderResponse(BaseModel):
+    """Response schema for folder connection"""
+    chat_id: str = Field(..., description="Chat ID")
+    collection: str = Field(..., description="Collection tag")
+    added: int = Field(..., description="Number of newly added documents")
+    skipped: int = Field(..., description="Number of skipped documents")
+    associated_existing: int = Field(
+        ..., description="Number of existing documents associated to chat"
+    )
+    errors: List[Dict[str, str]] = Field(
+        default_factory=list, description="List of errors: [{file, error}, ...]"
+    )
+    documents: List[DocumentStatus] = Field(
+        default_factory=list, description="Per-file status details"
+    )
