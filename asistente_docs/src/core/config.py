@@ -60,7 +60,7 @@ class Settings:
     #LLM_TIMEOUT: float = 300.0  # 5 minutos
 
     # ====== CHAT STORAGE ======
-    CHAT_STORAGE: str = "mongo"   # Se puede cambiar a JSON  para que se guarde de manera local los chats con CHAT_STORAGE = "mongo"
+    CHAT_STORAGE: str = "mongo" 
     MONGO_URI: str = os.getenv("MONGO_URI", "mongodb://localhost:27017")
     MONGO_DB_NAME: str = os.getenv("MONGO_DB_NAME", "asistente_docs")
     MONGO_CHAT_COLLECTION: str = os.getenv("MONGO_CHAT_COLLECTION", "chats")

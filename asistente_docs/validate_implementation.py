@@ -175,7 +175,7 @@ def test_task_10_ollama_client():
     """Task 10: Validate Ollama client"""
     print("\n✓ Task 10: Ollama Client")
     
-    from src.models.llm import LocalAPILLM
+    from src.utils.llm import LocalAPILLM
     from src.utils.streaming import stream_ollama_response
     
     llm = LocalAPILLM()

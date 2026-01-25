@@ -3,8 +3,7 @@ import { Plus, Send, FileText, FolderOpen } from "lucide-react";
 import UploadDocument from "../documents/UploadDocument";
 import ModalPDF from "../documents/ModalPDF";
 import ConnectFolderModal from "../documents/ConnectFolderModal";
-
-const API_BASE = import.meta.env.VITE_API_URL;
+import { useApi } from "../../hooks/useApi";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -24,67 +23,8 @@ async function safeReadJson(res) {
     }
 }
 
-async function waitForDocProcessed(docId, timeoutMs = 180000) {
-    if (!docId) return { ok: false, reason: "no-doc-id" };
-
-    const start = Date.now();
-    let delay = 800;
-
-    while (Date.now() - start < timeoutMs) {
-        let res;
-
-        try {
-        res = await fetch(`${API_BASE}/documents/${docId}/status`);
-        } catch (e) {
-        // fallo de red, seguimos intentando
-        await sleep(delay);
-        delay = Math.min(Math.round(delay * 1.25), 4000);
-        continue;
-        }
-
-        if (!res.ok) {
-        await sleep(delay);
-        delay = Math.min(Math.round(delay * 1.25), 4000);
-        continue;
-        }
-
-        // ✅ evita el "Unexpected token <" si vino HTML
-        const contentType = (res.headers.get("content-type") || "").toLowerCase();
-        if (!contentType.includes("application/json")) {
-        // probablemente te devolvió HTML (frontend / error page)
-        await sleep(delay);
-        delay = Math.min(Math.round(delay * 1.25), 4000);
-        continue;
-        }
-
-        let data = {};
-        try {
-        data = await res.json();
-        } catch (e) {
-        await sleep(delay);
-        delay = Math.min(Math.round(delay * 1.25), 4000);
-        continue;
-        }
-
-        const status =
-        data.status || data.state || data.processing_status || data.doc_status;
-
-        if (status === "ready" || status === "processed" || status === "done") {
-        return { ok: true, status };
-        }
-
-        if (status === "error" || status === "failed") {
-        throw new Error(data.detail || data.error || "Error procesando el documento.");
-        }
-
-        await sleep(delay);
-        delay = Math.min(Math.round(delay * 1.25), 4000);
-    }
-
-    return { ok: false, reason: "timeout" };
-}
-
     export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated }) {
+    const { queryDocuments, uploadDocument, listChatDocuments } = useApi();
     const [question, setQuestion] = useState("");
     const [showMenu, setShowMenu] = useState(false);
     const [showUpload, setShowUpload] = useState(false);
@@ -111,51 +51,22 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
         return;
         }
 
-        if (!API_BASE) {
-        console.error("VITE_API_URL no está configurada");
-        onSend({
-            type: "error",
-            text: "La API no está configurada (VITE_API_URL). Revisa el .env del frontend.",
-        });
-        return;
-        }
-
         onSend({ type: "user", text: trimmed });
-
         setQuestion("");
         setLoading(true);
 
         try {
-        const res = await fetch(`${API_BASE}/chats/${chatId}/query`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ question: trimmed, doc_ids: [] }),
-        });
-
-        let data = {};
-        try {
-            data = await res.json();
-        } catch (err) {
-            console.error("Error parseando JSON de /chats/{id}/query:", err);
-            // dejamos data = {}, pero no rompemos nada
-        }
-
-        if (res.ok) {
+            // Get documents for this chat
+            const chatDocs = await listChatDocuments(chatId);
+            const docIds = chatDocs.documents?.map(doc => doc.document_id) || [];
+            
+            const data = await queryDocuments(chatId, trimmed, docIds);
             onSend({ type: "ai", text: data.answer || "Sin respuesta generada." });
-        } else {
-            onSend({
-            type: "error",
-            text:
-                data.detail ||
-                data.error ||
-                `Error al procesar la consulta (HTTP ${res.status}).`,
-            });
-        }
         } catch (err) {
-        console.error("Error en fetch /chats/{id}/query:", err);
-        onSend({ type: "error", text: "No se pudo conectar al servidor." });
+            console.error("Error querying documents:", err);
+            onSend({ type: "error", text: err.message || "No se pudo conectar al servidor." });
         } finally {
-        setLoading(false);
+            setLoading(false);
         }
     };
 
@@ -165,97 +76,47 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
     const uploadPDF = async (file) => {
         if (!file || !chatId) return;
 
-        if (!API_BASE) {
-            console.error("VITE_API_URL no está configurada");
-            onSend({
-            type: "error",
-            text: "No se puede subir el PDF porque la API no está configurada.",
-            });
-            return;
-        }
-
         onSend({ type: "document", text: file.name });
-
-        const formData = new FormData();
-        formData.append("file", file);
         setLoading(true);
+        setPendingDocs(prev => prev + 1); // Increment pending docs
 
         try {
-            const res = await fetch(`${API_BASE}/chats/${chatId}/upload`, {
-            method: "POST",
-            body: formData,
-            });
+            const data = await uploadDocument(chatId, file);
+            const docId = data.document_id || data.doc_id || data.id;
 
-            const data = await safeReadJson(res);
-
-            if (data?.__notJson) {
-            onSend({
-                type: "error",
-                text: `El servidor respondió algo que no es JSON (posible HTML). Revisa consola/Network. HTTP ${res.status}`,
-            });
-            return;
-            }
-            if (data?.__parseError) {
-            onSend({ type: "error", text: `No se pudo leer JSON: ${data.error}` });
-            return;
-            }
-
-            if (!res.ok) {
-            onSend({
-                type: "error",
-                text: data.detail || data.error || `Error al subir PDF (HTTP ${res.status}).`,
-            });
-            return;
-            }
-
-            const docId = data.doc_id || data.id;
             if (!docId) {
-            onSend({
-                type: "error",
-                text: "El servidor no devolvió doc_id. Revisa la respuesta del endpoint /chats/{id}/upload.",
-            });
-            return;
+                onSend({
+                    type: "error",
+                    text: "El servidor no devolvió document_id.",
+                });
+                return;
             }
 
             onSend({
-            type: "ai",
-            text: `Documento "${file.name}" recibido. Procesando...`,
+                type: "ai",
+                text: `📄 Procesando "${file.name}": Extrayendo texto → Creando chunks → Generando embeddings → Indexando en FAISS...`,
             });
 
             // refresca inmediato
             if (onDocumentsUpdated) onDocumentsUpdated();
 
-            // NO BLOQUEAR: polling en background
-            waitForDocProcessed(docId, 180000)
-            .then((result) => {
-                if (onDocumentsUpdated) onDocumentsUpdated();
-
-                if (result?.ok) {
-                onSend({
-                    type: "ai",
-                    text: `Documento "${file.name}" procesado y asociado al chat.`,
-                });
-                } else {
-                onSend({
-                    type: "system",
-                    text: `Documento "${file.name}" sigue procesándose. Espera unos segundos y vuelve a abrir "Ver documentos del chat".`,
-                });
-                }
-            })
-            .catch((e) => {
-                onSend({ type: "error", text: String(e?.message || e) });
-                if (onDocumentsUpdated) onDocumentsUpdated();
+            // Documento ya procesado e indexado, marcar como completado
+            setPendingDocs(prev => Math.max(0, prev - 1));
+            onSend({
+                type: "ai",
+                text: `✅ Documento "${file.name}" completamente indexado: PDF → Texto → ${data.chunks_created || 'N'} Chunks → Embeddings → Base de Datos Vectorial (FAISS). Ya puedes hacer preguntas sobre este documento.`,
             });
 
         } catch (err) {
-            console.error("Error en fetch /chats/{id}/upload:", err);
-            onSend({ type: "error", text: "No se pudo conectar al servidor." });
+            setPendingDocs(prev => Math.max(0, prev - 1)); // Decrement on error
+            console.error("Error uploading document:", err);
+            onSend({ type: "error", text: err.message || "No se pudo conectar al servidor." });
         } finally {
             setLoading(false);
             setShowUpload(false);
             setShowMenu(false);
         }
-        };
+    };
 
     // =============================
     //   OPCIÓN: Conectar carpeta
@@ -269,10 +130,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
         <>
         <form
             onSubmit={send}
-            className="
-            w-full flex items-center gap-3 px-4 py-3 rounded-full
-            shadow-xl backdrop-blur-lg relative
-            "
+            className="relative flex items-center w-full gap-3 px-4 py-3 rounded-full shadow-xl backdrop-blur-lg"
             style={{
             background: "var(--bg-soft)",
             color: "var(--text)",
@@ -286,10 +144,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
                 type="button"
                 onClick={() => canInteract && setShowMenu((v) => !v)}
                 disabled={!canInteract}
-                className="
-                w-8 h-8 flex items-center justify-center rounded-full
-                transition disabled:opacity-50 disabled:cursor-not-allowed
-                "
+                className="flex items-center justify-center w-8 h-8 transition rounded-full disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{
                 background: "var(--input-bg)",
                 border: "1px solid var(--border-soft)",
@@ -301,7 +156,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
             {/* MENÚ */}
             {showMenu && (
                 <div
-                className="absolute bottom-12 left-0 w-56 rounded-xl shadow-xl p-2 z-50"
+                className="absolute left-0 z-50 w-56 p-2 shadow-xl bottom-12 rounded-xl"
                 style={{
                     background: "var(--bg-soft)",
                     border: "1px solid var(--border-soft)",
@@ -310,7 +165,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
                 <button
                     type="button"
                     onClick={() => setShowUpload(true)}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg transition text-sm hover:opacity-80"
+                    className="flex items-center w-full gap-2 px-3 py-2 text-sm transition rounded-lg hover:opacity-80"
                 >
                     <FileText size={16} />
                     Cargar PDF
@@ -319,7 +174,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
                 <button
                     type="button"
                     onClick={connectFolder}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded-lg transition text-sm hover:opacity-80"
+                    className="flex items-center w-full gap-2 px-3 py-2 text-sm transition rounded-lg hover:opacity-80"
                 >
                     <FolderOpen size={16} />
                     Conectar carpeta
@@ -337,6 +192,8 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
                 ? "Inicializando chat..."
                 : loading
                 ? "Procesando..."
+                : pendingDocs > 0
+                ? `Procesando ${pendingDocs} documento(s)...`
                 : "Escribe tu mensaje aquí..."
             }
             disabled={!canInteract}
@@ -348,10 +205,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
             <button
             type="submit"
             disabled={!question.trim() || !canInteract}
-            className="
-                w-10 h-10 flex items-center justify-center rounded-full
-                transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed
-            "
+            className="flex items-center justify-center w-10 h-10 transition rounded-full active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
             style={{
                 background: "var(--input-bg)",
                 border: "1px solid var(--border-soft)",
@@ -363,14 +217,14 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
 
         {/* MODAL PDF */}
         <ModalPDF open={showUpload} onClose={() => setShowUpload(false)}>
-            <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
+            <h2 className="flex items-center gap-2 mb-4 text-xl font-semibold">
             Cargar PDF
             </h2>
             <UploadDocument onUploaded={uploadPDF} />
 
             {loading && (
             <div className="mt-4 flex items-center gap-3 text-sm text-[var(--text-soft)]">
-                <div className="w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></div>
+                <div className="w-4 h-4 border-2 border-blue-500 rounded-full border-t-transparent animate-spin"></div>
                 Procesando documento...
             </div>
             )}

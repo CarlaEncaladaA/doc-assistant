@@ -1,19 +1,24 @@
 import { useEffect, useState } from "react";
 import { FileText } from "lucide-react";
-
-/*const API_BASE = "http://localhost:8000";*/
-const API_BASE = import.meta.env.VITE_API_URL;
+import { useApi } from "../../hooks/useApi";
 
 export default function DocumentsList() {
+    const { listAllDocuments } = useApi();
     const [docs, setDocs] = useState([]);
 
-    const loadDocs = () => {
-        fetch(`${API_BASE}/documents`)
-        .then(res => res.json())
-        .then(data => setDocs(data || []));
+    const loadDocs = async () => {
+        try {
+            const data = await listAllDocuments();
+            setDocs(data || []);
+        } catch (error) {
+            console.error("Error loading documents:", error);
+            setDocs([]);
+        }
     };
 
-    useEffect(loadDocs, []);
+    useEffect(() => {
+        loadDocs();
+    }, [listAllDocuments]);
 
     return (
         <div>

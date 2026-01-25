@@ -12,10 +12,9 @@ import uuid
 from pymongo import MongoClient, ASCENDING, DESCENDING
 
 from .config import settings
-from .chat_repository import ChatRepository
 
 
-class ChatRepositoryMongo(ChatRepository):
+class ChatRepositoryMongo:
     """
     Implementación del repositorio de chats usando MongoDB.
 

@@ -16,6 +16,12 @@ class QueryRequest(BaseModel):
         None,
         description="IDs específicos de documentos (si None, usa los del chat o todos)"
     )
+    k: int = Field(
+        default=4,
+        ge=1,
+        le=10,
+        description="Número de chunks más relevantes a recuperar"
+    )
     use_global_faiss: bool = Field(
         default=False,
         description="Si es True, fuerza a usar el índice FAISS global (modo /query)"

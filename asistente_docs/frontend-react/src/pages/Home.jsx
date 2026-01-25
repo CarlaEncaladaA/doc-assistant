@@ -179,7 +179,7 @@ export default function Home({
     const handleUserQuestion = async (payload) => {
         if (!chatId) return;
 
-        // Caso 1: nuevo flujo -> payload es un objeto { type, text }
+        // Nuevo flujo -> payload es un objeto { type, text }
         if (payload && typeof payload === "object" && "type" in payload) {
         const { type, text } = payload;
 
@@ -217,39 +217,6 @@ export default function Home({
         setIsTyping(false);
         return;
         }
-
-        // Caso 2: compatibilidad con el flujo antiguo -> payload es un string (pregunta)
-        const question = String(payload ?? "").trim();
-        if (!question) return;
-
-        const isFirstUserMessage = messages.length === 0;
-
-        addMessage("user", question);
-        setIsTyping(true);
-        try {
-        const res = await fetch(`${API_BASE}/chats/${chatId}/query`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ question }),
-        });
-        if (!res.ok) {
-            const errData = await res.json().catch(() => ({}));
-            const msg = errData.detail || "Error procesando la consulta";
-            addMessage("error", msg);
-            return;
-        }
-        const data = await res.json();
-        addMessage("ai", data.answer || "Sin respuesta");
-
-        if (isFirstUserMessage && onChatUpdated) {
-            onChatUpdated();
-        }
-        } catch (err) {
-        console.error(err);
-        addMessage("error", "Error de conexión con el servidor.");
-        } finally {
-        setIsTyping(false);
-        }
     };
 
     // ───────────────────────────────────────────────
@@ -279,7 +246,7 @@ export default function Home({
     // Render
     // ───────────────────────────────────────────────
     return (
-        <div className="flex flex-col h-full w-full">
+        <div className="flex flex-col w-full h-full">
             <header className="px-6 pt-6 pb-4 border-b border-[var(--border-soft)] flex items-center justify-between">
                 <div>
                     <p className="text-sm" style={{ color: "var(--text-soft)" }}>
@@ -299,7 +266,7 @@ export default function Home({
                 </button>
             </header>
 
-            <main className="flex-1 overflow-y-auto px-6 py-4">
+            <main className="flex-1 px-6 py-4 overflow-y-auto">
                 <ChatTransitionWrapper>
                     {messages.map((m, idx) => (
                         <ChatMessage key={idx} type={m.type} text={m.text} />

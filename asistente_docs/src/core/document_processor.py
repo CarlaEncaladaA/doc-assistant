@@ -1,111 +1,141 @@
-"""PDF loading and KISS chunking (~1000 chars, priority \n\n -> \n -> space)."""
-from __future__ import annotations
+# src/core/document_processor.py
+"""
+Document processing service for PDF loading, text extraction, and chunking.
+Supports session-aware metadata attachment for chat-scoped document QA.
+"""
 
 import hashlib
+import uuid
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-import fitz  # PyMuPDF
 from langchain.schema import Document
+from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_community.document_loaders import PyPDFLoader
 
 from .config import settings
 
 
-def _chunk_text(text: str, chunk_size: int = 1000) -> List[str]:
-    """Chunk text respecting sentence boundaries and separators.
-
-    Priority: double newline, newline, space. Falls back to hard cut.
-    """
-    chunks: List[str] = []
-    remaining = text.strip()
-
-    while remaining:
-        if len(remaining) <= chunk_size:
-            chunks.append(remaining)
-            break
-
-        split_idx = None
-        for sep in ["\n\n", "\n", " "]:
-            idx = remaining.rfind(sep, 0, chunk_size)
-            if idx != -1:
-                split_idx = idx + len(sep)
-                break
-
-        if split_idx is None or split_idx <= 0:
-            split_idx = chunk_size
-
-        chunk = remaining[:split_idx].strip()
-        if chunk:
-            chunks.append(chunk)
-        remaining = remaining[split_idx:].lstrip()
-
-    return chunks
-
-
 class DocumentProcessor:
-    """Handles PDF loading and chunking for RAG."""
+    """
+    Handles PDF document loading, text extraction, and chunking.
+    
+    Features:
+    - Load PDFs using PyPDFLoader
+    - Extract and chunk text using RecursiveCharacterTextSplitter
+    - Attach session-aware metadata (chat_session_id, document_id, chunk_index)
+    - Generate deterministic document IDs from file content
+    """
 
     def __init__(self):
-        self.chunk_size = settings.CHUNK_SIZE or 1000
+        """Initialize the document processor with configured chunking settings."""
+        self.text_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=settings.CHUNK_SIZE,
+            chunk_overlap=settings.CHUNK_OVERLAP,
+            separators=["\n\n", "\n", ". ", " ", ""],
+        )
 
-    def generate_document_id(self, file_path: Path) -> str:
-        md5 = hashlib.md5()
-        with open(file_path, "rb") as f:
-            for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                md5.update(chunk)
-        return md5.hexdigest()
+    def process_pdf(
+        self,
+        pdf_path: Path,
+        doc_id: Optional[str] = None,
+        chat_session_id: Optional[str] = None,
+    ) -> Tuple[str, List[Document]]:
+        """
+        Process a PDF file: load, extract text, chunk, and add metadata.
 
-    def load_pdf(self, file_path: Path) -> List[Document]:
-        if not file_path.exists():
-            raise FileNotFoundError(f"PDF file not found: {file_path}")
-        if file_path.suffix.lower() != ".pdf":
-            raise ValueError(f"File must be a PDF: {file_path}")
+        Args:
+            pdf_path: Path to the PDF file to process
+            doc_id: Optional custom document ID (generates from content hash if not provided)
+            chat_session_id: Optional chat session ID for session-scoped documents
 
-        doc = fitz.open(file_path)
-        documents: List[Document] = []
-        for page_index in range(doc.page_count):
-            page = doc.load_page(page_index)
-            text = page.get_text("text") or ""
-            if not text.strip():
-                continue
-            documents.append(
-                Document(
-                    page_content=text,
-                    metadata={
-                        "source": str(file_path),
-                        "page": page_index,
-                        "filename": file_path.name,
-                    },
-                )
-            )
-        doc.close()
+        Returns:
+            Tuple of (document_id, list_of_chunks)
+            Each chunk is a LangChain Document with metadata:
+            - chat_session_id: The chat session this document belongs to
+            - document_id: Unique identifier for this document
+            - filename: Original filename
+            - chunk_index: Index of this chunk within the document
+            - source_path: Path to the original PDF file
+            - page: Page number (if available)
 
-        if not documents:
-            raise ValueError(f"No content found in PDF: {file_path}")
+        Raises:
+            FileNotFoundError: If PDF file doesn't exist
+            ValueError: If PDF is empty or unreadable
+        """
+        pdf_path = Path(pdf_path)
+        
+        if not pdf_path.exists():
+            raise FileNotFoundError(f"PDF file not found: {pdf_path}")
 
-        return documents
+        # Load PDF using LangChain's PyPDFLoader
+        loader = PyPDFLoader(str(pdf_path))
+        pages = loader.load()
 
-    def split_documents(self, documents: List[Document]) -> List[Document]:
-        chunks: List[Document] = []
-        for doc in documents:
-            for idx, chunk in enumerate(_chunk_text(doc.page_content, self.chunk_size)):
-                meta = dict(doc.metadata)
-                meta.update({"chunk": idx})
-                chunks.append(Document(page_content=chunk, metadata=meta))
-        return chunks
+        if not pages:
+            raise ValueError(f"PDF file is empty or unreadable: {pdf_path}")
 
-    def process_pdf(self, file_path: Path, doc_id: Optional[str] = None) -> Tuple[str, List[Document]]:
+        # Generate document ID from content hash if not provided
         if not doc_id:
-            doc_id = self.generate_document_id(file_path)
+            # Create deterministic ID from file content
+            content_hash = self._generate_content_hash(pages)
+            doc_id = f"doc_{content_hash[:16]}"
 
-        raw_documents = self.load_pdf(file_path)
-        processed_docs = self.split_documents(raw_documents)
-        return doc_id, processed_docs
+        # Split pages into chunks
+        chunks = self.text_splitter.split_documents(pages)
 
-    def get_document_stats(self, documents: List[Document]) -> dict:
-        total_chars = sum(len(doc.page_content) for doc in documents)
-        return {
-            "total_chunks": len(documents),
-            "total_characters": total_chars,
-            "avg_chunk_size": total_chars // len(documents) if documents else 0,
-        }
+        if not chunks:
+            raise ValueError(f"No text chunks extracted from PDF: {pdf_path}")
+
+        # Attach session-aware metadata to each chunk
+        filename = pdf_path.name
+        for idx, chunk in enumerate(chunks):
+            # Preserve existing metadata and add our custom fields
+            chunk.metadata.update({
+                "document_id": doc_id,
+                "filename": filename,
+                "chunk_index": idx,
+                "source_path": str(pdf_path),
+            })
+            
+            # Add chat_session_id if provided (for session-scoped documents)
+            if chat_session_id:
+                chunk.metadata["chat_session_id"] = chat_session_id
+
+        return doc_id, chunks
+
+    def _generate_content_hash(self, pages: List[Document]) -> str:
+        """
+        Generate a deterministic hash from document content.
+        
+        Args:
+            pages: List of Document objects from PDF loader
+            
+        Returns:
+            Hexadecimal hash string
+        """
+        # Combine all page content
+        combined_text = "".join(page.page_content for page in pages)
+        
+        # Generate SHA-256 hash
+        content_bytes = combined_text.encode('utf-8')
+        hash_obj = hashlib.sha256(content_bytes)
+        
+        return hash_obj.hexdigest()
+
+    def estimate_chunks(
+        self,
+        text: str,
+    ) -> int:
+        """
+        Estimate the number of chunks that will be created from text.
+        
+        Args:
+            text: Input text to estimate
+            
+        Returns:
+            Estimated number of chunks
+        """
+        # Simple estimation based on text length and chunk size
+        estimated = len(text) // settings.CHUNK_SIZE
+        return max(1, estimated)  # At least 1 chunk
