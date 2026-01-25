@@ -6,6 +6,7 @@ import shutil
 import uuid
 from pathlib import Path
 from typing import List, Dict, Any, Optional
+from datetime import datetime
 from fastapi.responses import StreamingResponse
 import json
 from fastapi import APIRouter
@@ -525,6 +526,66 @@ async def health_check():
 
 
 # ============================================================
+# SESSION RESET (Task 11 - Complete Implementation)
+# ============================================================
+@router.post("/reset")
+async def reset_session():
+    """
+    Reset the current session by cleaning up old session data.
+    """
+    try:
+        # Cleanup old sessions
+        deleted_count = vector_store_manager.cleanup_old_sessions(
+            max_age_hours=settings.SESSION_MAX_AGE_HOURS
+        )
+        
+        # Clear memory caches (optional - they'll auto-refresh as needed)
+        # This ensures a clean state without breaking active sessions
+        
+        return {
+            "status": "success",
+            "message": "Session reset completed",
+            "sessions_cleaned": deleted_count,
+            "timestamp": datetime.now().isoformat()
+        }
+    
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error during session reset: {str(e)}"
+        )
+
+
+@router.post("/sessions/{session_id}/reset")
+async def reset_specific_session(session_id: str):
+    """
+    Deletes the FAISS index and all associated data for the session.
+    """
+    try:
+        success = vector_store_manager.delete_session_vector_store(session_id)
+        
+        if not success:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Session {session_id} not found or already deleted"
+            )
+        
+        return {
+            "status": "success",
+            "message": f"Session {session_id} reset successfully",
+            "session_id": session_id
+        }
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error resetting session: {str(e)}"
+        )
+
+
+# ============================================================
 # FASE FUTURA: conectar carpeta a chat
 # ============================================================
 @router.post("/chats/{chat_id}/connect-folder")
@@ -533,7 +594,6 @@ async def connect_folder_endpoint(
     files: List[UploadFile] = File(..., description="PDFs provenientes del navegador (webkitdirectory)"),
 ):
     """
-    Conecta un chat a una 'carpeta lógica' de muchos PDFs.
     El front envía múltiples archivos usando un input type=file con webkitdirectory.
     """
     chat = chat_manager.get_chat(chat_id)

@@ -21,7 +21,7 @@ class Settings:
     """Application settings and configuration"""
 
     # ====== REMOTE / LOCAL LLM API ======
-    #LOCAL_API_URL: str = "http://172.18.79.35:11500/api/generate"
+    LOCAL_API_URL: str = "http://172.18.79.35:11500/api/generate"
     #DEFAULT_MODEL: str = "gemma3:12b"
 
     # ====== REMOTE / LOCAL LLM API ======

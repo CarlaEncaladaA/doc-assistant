@@ -1,7 +1,6 @@
 # src/core/chat_repository_mongo.py
 """
 Repositorio de chats en MongoDB.
-Se usa cuando settings.CHAT_STORAGE == "mongo".
 """
 
 from __future__ import annotations

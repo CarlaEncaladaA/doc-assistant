@@ -1,10 +1,6 @@
 # src/core/chat_manager.py
 """
-Capa de servicio para gestión de chats.
-
-Orquesta el acceso al repositorio de chats (Mongo o JSON)
-y ofrece métodos de alto nivel usados por las rutas y servicios:
-
+Orquesta el acceso al repositorio de chats (Mongo)
 - Crear / listar / obtener / eliminar chats
 - Registrar mensajes
 - Asociar documentos a un chat

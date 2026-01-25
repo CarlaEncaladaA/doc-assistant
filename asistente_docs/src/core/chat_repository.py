@@ -1,8 +1,5 @@
 # src/core/chat_repository.py
 """
-Abstracción de repositorio de chats.
-
-Se define una interfaz mínima que permite:
 - Crear, listar, obtener y eliminar chats
 - Registrar mensajes dentro de un chat
 - Asociar documentos a un chat

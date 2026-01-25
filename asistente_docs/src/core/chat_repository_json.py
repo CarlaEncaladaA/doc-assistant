@@ -1,11 +1,4 @@
 # src/core/chat_repository_json.py
-"""
-Repositorio de chats local en JSON.
-Se usa cuando settings.CHAT_STORAGE == "json".
-
-Este backend es útil para desarrollo o cuando no se quiere depender de MongoDB.
-Guarda un archivo `chats.json` en la carpeta de caché configurada en settings.CACHE_DIR.
-"""
 
 from __future__ import annotations
 

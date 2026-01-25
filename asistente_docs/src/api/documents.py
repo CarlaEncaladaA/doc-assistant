@@ -21,7 +21,6 @@ async def upload_document(
     file: UploadFile = File(...)
 ):
     """
-    Recibe PDF y responde INMEDIATO.
     El procesamiento (chunks + embeddings + FAISS) va en background.
     """
     if not file.filename.lower().endswith(".pdf"):

@@ -25,10 +25,11 @@ class DocumentsService:
 
     async def save_upload(self, file: UploadFile, doc_id: str) -> Path:
         """
-        Guarda el PDF físicamente en uploads/{doc_id}.pdf
-        Devuelve un Path (NO string).
+        Guarda el PDF temporalmente para procesamiento.
+        El archivo será eliminado después de crear embeddings.
+        2026 Standard: Solo almacenar vectores, no archivos originales.
         """
-        pdf_path = self.upload_dir / f"{doc_id}.pdf"
+        pdf_path = self.upload_dir / f"temp_{doc_id}.pdf"
         with open(pdf_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
         return pdf_path
@@ -103,13 +104,15 @@ class DocumentsService:
             if not already_indexed:
                 self.vector_store_manager.create_vector_store(doc_id, chunks, filename)
 
-            # Guardar archivo final con formato esperado
-            final_path = self.upload_dir / f"{doc_id}_{filename}"
+            # --------------------------------------------------
+            # 2026 Standard: DELETE PDF after creating embeddings
+            # Solo mantener vector DB, no el archivo físico
+            # --------------------------------------------------
             try:
                 if pdf_path.exists():
-                    pdf_path.rename(final_path)
-            except Exception:
-                pass
+                    pdf_path.unlink()  # Delete the temporary PDF
+            except Exception as e:
+                print(f"Warning: Could not delete temporary PDF: {e}")
 
             # --------------------------------------------------
             # 3) Asociar documento al chat
@@ -154,6 +157,13 @@ class DocumentsService:
         except Exception as e:
             status_dict[doc_id]["status"] = "error"
             status_dict[doc_id]["detail"] = str(e)
+            
+            # Cleanup: Delete temporary PDF on error
+            try:
+                if pdf_path.exists():
+                    pdf_path.unlink()
+            except Exception:
+                pass
 
     def delete_document(self, doc_id: str) -> bool:
         # TODO: aquí deberías llamar a vector_store_manager.delete_document()
