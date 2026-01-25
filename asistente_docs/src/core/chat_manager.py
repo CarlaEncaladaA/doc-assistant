@@ -81,17 +81,9 @@ class ChatManager:
 
         return f"{base} – {max_num + 1}"
 
-    # --------------------------------------------------
-    # Chats básicos
-    # --------------------------------------------------
     def create_chat(self, title: str = "Nuevo chat") -> str:
         """
         Crea un chat.
-
-        - Si desde el frontend llaman con un título (ej. al usar "Nuevo chat"),
-            se guarda ese título.
-        - Si se crea sin título explícito y el usuario empieza a escribir,
-            el nombre se autogenera en add_message (Ticket 7).
         """
         return self.repo.create_chat(title)
 
@@ -106,10 +98,7 @@ class ChatManager:
 
     def rename_chat(self, chat_id: str, title: str) -> None:
         """
-        Renombrar explícitamente un chat (acción desde la UI).
-
-        Se usa, por ejemplo, cuando el usuario edita el nombre
-        en la lista de "CHATS REGISTRADOS".
+        Renombrar un chat (acción desde la UI).
         """
         clean = (title or "").strip()
         if not clean:

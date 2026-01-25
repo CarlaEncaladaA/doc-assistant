@@ -36,6 +36,7 @@ class DocumentsService:
 
     def process_and_attach_to_chat(
         self,
+        session_id: str,
         chat_id: str,
         doc_id: str,
         pdf_path: Path,
@@ -70,7 +71,7 @@ class DocumentsService:
             # Sumar chunks de documentos ya asociados al chat
             total_existing_chunks = 0
             for existing_id in existing_doc_ids:
-                meta = self.vector_store_manager.get_document_metadata(existing_id)
+                meta = self.vector_store_manager.get_document_metadata(session_id, existing_id)
                 if meta:
                     total_existing_chunks += int(meta.get("num_chunks", 0))
 
@@ -100,9 +101,9 @@ class DocumentsService:
             # --------------------------------------------------
             # 2) Crear FAISS individual solo si no existe
             # --------------------------------------------------
-            already_indexed = self.vector_store_manager.document_exists(doc_id)
+            already_indexed = self.vector_store_manager.document_exists(session_id, doc_id)
             if not already_indexed:
-                self.vector_store_manager.create_vector_store(doc_id, chunks, filename)
+                self.vector_store_manager.create_vector_store(session_id, doc_id, chunks, filename)
 
             # --------------------------------------------------
             # 2026 Standard: DELETE PDF after creating embeddings
@@ -129,7 +130,7 @@ class DocumentsService:
             # 4) Actualizar índice FAISS del chat (colección)
             # --------------------------------------------------
             try:
-                self.vector_store_manager.merge_doc_into_chat_store(chat_id, doc_id)
+                self.vector_store_manager.merge_doc_into_chat_store(session_id, chat_id, doc_id)
             except Exception:
                 # No romper el flujo si el cache falla
                 pass
@@ -165,7 +166,7 @@ class DocumentsService:
             except Exception:
                 pass
 
-    def delete_document(self, doc_id: str) -> bool:
+    def delete_document(self, session_id: str, doc_id: str) -> bool:
         # TODO: aquí deberías llamar a vector_store_manager.delete_document()
         # y a chat_manager.remove_document_from_all_chats(doc_id)
         try:
@@ -178,9 +179,13 @@ class DocumentsService:
             )
         except Exception:
             pass
+        try:
+            self.vector_store_manager.delete_vector_store(session_id, doc_id)
+        except Exception:
+            pass
         return True
 
-    def connect_chat_to_folder(self, chat_id: str, files: List[UploadFile]) -> Dict[str, Any]:
+    def connect_chat_to_folder(self, session_id: str, chat_id: str, files: List[UploadFile]) -> Dict[str, Any]:
         """
         Conecta un chat a una 'carpeta lógica' formada por muchos PDFs.
         """
@@ -266,8 +271,8 @@ class DocumentsService:
 
             # Crear FAISS individual si no existe
             try:
-                if not self.vector_store_manager.document_exists(doc_id):
-                    self.vector_store_manager.create_vector_store(doc_id, chunks, filename)
+                if not self.vector_store_manager.document_exists(session_id, doc_id):
+                    self.vector_store_manager.create_vector_store(session_id, doc_id, chunks, filename)
             except Exception:
                 try:
                     event_bus.publish({
@@ -331,7 +336,7 @@ class DocumentsService:
 
         # Crear índice FAISS a nivel de documento para la carpeta
         try:
-            self.vector_store_manager.create_folder_doc_index(folder_id, folder_docs)
+            self.vector_store_manager.create_folder_doc_index(session_id, folder_id, folder_docs)
         except Exception as e:
             try:
                 event_bus.publish({

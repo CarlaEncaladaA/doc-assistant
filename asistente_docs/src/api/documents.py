@@ -4,6 +4,7 @@ from typing import List, Dict, Any
 import uuid
 
 from ..services.documents_service import DocumentsService
+from ..core.config import settings
 
 router = APIRouter(tags=["documents"])
 
@@ -45,11 +46,12 @@ async def upload_document(
     # 3) Lanzar background real
     background_tasks.add_task(
         documents_service.process_and_attach_to_chat,
+        session_id=settings.DEFAULT_SESSION_ID,
         chat_id=chat_id,
         doc_id=doc_id,
         pdf_path=saved_path,
         filename=file.filename,
-        status_dict=DOC_STATUS
+        status_dict=DOC_STATUS,
     )
 
     # 4) Respuesta inmediata
@@ -80,7 +82,7 @@ def document_status(doc_id: str):
 
 @router.delete("/documents/{doc_id}")
 def delete_document(doc_id: str):
-    ok = documents_service.delete_document(doc_id)
+    ok = documents_service.delete_document(settings.DEFAULT_SESSION_ID, doc_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Documento no encontrado")
     DOC_STATUS.pop(doc_id, None)

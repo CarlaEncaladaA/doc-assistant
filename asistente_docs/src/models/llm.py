@@ -1,77 +1,139 @@
 """
-LLM implementation using LangChain's native Ollama integration (2026 best practice)
-
-This module provides local LLM support using Ollama, following the pattern:
-- No external APIs required
-- Fully local inference
-- LangChain integration for seamless RAG
+Custom LLM implementation for remote/local Ollama API (api/generate)
 """
-from typing import Optional
-from langchain_community.llms import Ollama
+import httpx
+import json
+from typing import List, Optional, Any
+from langchain.llms.base import LLM
+from langchain.callbacks.manager import CallbackManagerForLLMRun
+
 from ..core.config import settings
 
-
-def get_local_llm() -> Optional[Ollama]:
-    """
-    Factory function to create a local Ollama LLM instance.
-    
-    This follows 2026 best practices for local-first RAG:
-    - Uses LangChain's native Ollama integration
-    - No custom HTTP handling needed
-    - Automatic streaming support
-    - Better error handling
-    
-    Returns:
-        Ollama instance if LLM is enabled, None otherwise
-    
-    Example:
-        >>> llm = get_local_llm()
-        >>> llm.invoke("What is the capital of France?")
-        "Paris is the capital of France."
-    """
-    if not getattr(settings, "LLM_ENABLED", True):
-        return None
-    
-    # Extract base URL (remove /api/generate if present)
-    base_url = settings.LOCAL_API_URL
-    if "/api/generate" in base_url:
-        base_url = base_url.replace("/api/generate", "")
-    
-    return Ollama(
-        model=settings.DEFAULT_MODEL,
-        base_url=base_url,
-        temperature=settings.LLM_TEMPERATURE,
-        num_predict=settings.LLM_MAX_TOKENS,
-        timeout=settings.LLM_TIMEOUT,
-    )
+# Cambia esto si quieres usar streaming real
+USE_STREAM = False   # Puedes poner True cuando quieras probar streaming
 
 
-# Backward compatibility wrapper
-class LocalAPILLM:
-    """
-    Legacy wrapper for backward compatibility with existing code.
-    
-    New code should use get_local_llm() directly for clarity.
-    This class ensures existing routes.py and other modules continue to work.
-    """
-    def __new__(cls):
-        llm = get_local_llm()
-        
-        if llm is None:
-            # Return a dummy LLM when Ollama is disabled
-            class DisabledLLM:
-                """Dummy LLM that returns a disabled message"""
-                
-                def invoke(self, *args, **kwargs):
-                    return "🟡 Ollama está desactivado. Activa LLM_ENABLED=1 para usar el razonamiento local."
-                
-                def __call__(self, *args, **kwargs):
-                    return self.invoke(*args, **kwargs)
-            
-            return DisabledLLM()
-        
-        return llm
+class LocalAPILLM(LLM):
+    """Custom LLM for consuming local or remote Ollama API using /api/generate"""
 
+    model_name: str = settings.DEFAULT_MODEL
+    api_url: str = settings.LOCAL_API_URL
+    temperature: float = settings.LLM_TEMPERATURE
+    max_tokens: int = settings.LLM_MAX_TOKENS
 
-# Export for convenience
-__all__ = ["get_local_llm", "LocalAPILLM"]
+    @property
+    def _llm_type(self) -> str:
+        return "local_api"
+
+    # ======================================================================
+    #  MÉTODO PRINCIPAL
+    # ======================================================================
+    def _call(
+        self,
+        prompt: str,
+        stop: Optional[List[str]] = None,
+        run_manager: Optional[CallbackManagerForLLMRun] = None,
+        **kwargs: Any,
+    ) -> str:
+        """
+        Call to /api/generate (Ollama)
+        Compatible con servidor local o servidor remoto.
+        """
+
+        if not getattr(settings, "LLM_ENABLED", True):
+            return "🟡 Ollama está desactivado. Puedo recuperar fragmentos, pero no generar respuesta."
+        payload = {
+            "model": self.model_name,
+            "prompt": prompt,
+            "stream": USE_STREAM
+        }
+
+        # ------------------------------------------------------
+        # Timeout según la configuración
+        # ------------------------------------------------------
+        timeout = httpx.Timeout(
+            #connect=settings.LLM_TIMEOUT,
+            connect=settings.LLM_CONNECT_TIMEOUT,
+            read=settings.LLM_TIMEOUT,
+            write=settings.LLM_TIMEOUT,
+            pool=settings.LLM_TIMEOUT,
+        )
+
+        # ------------------------------------------------------
+        # 3) Realizar la petición
+        # ------------------------------------------------------
+        try:
+            with httpx.Client(timeout=timeout) as client:
+
+                if USE_STREAM:
+                    return self._call_streaming(client, payload)
+
+                response = client.post(
+                    self.api_url,
+                    json=payload,
+                    headers={"Content-Type": "application/json"},
+                )
+                response.raise_for_status()
+
+                data = response.json()
+                text = data.get("response", "").strip()
+                return text.strip()
+
+        except httpx.ReadTimeout:
+            return "❌ Error: El modelo de Ollama tardó demasiado en responder."
+        except httpx.ConnectTimeout:
+            return f"❌ Error: Ollama no responde en {self.api_url}"
+        except httpx.HTTPStatusError as e:
+            return f"❌ Error HTTP {e.response.status_code}: {e.response.text[:300]}"
+        except httpx.RequestError as e:
+            return f"❌ Error de conexión con Ollama: {str(e)}"
+        except Exception as e:
+            return f"❌ Error inesperado en LLM: {str(e)}"
+
+    # ======================================================================
+    #  STREAMING (si USE_STREAM = True)
+    # ======================================================================
+    def _call_streaming(self, client, payload):
+        """
+        Streaming real para Ollama.
+        """
+        try:
+            with client.stream(
+                "POST",
+                self.api_url,
+                json=payload,
+                headers={"Content-Type": "application/json"}
+            ) as response:
+
+                response.raise_for_status()
+
+                full_text = ""
+
+                for chunk in response.iter_text():
+                    if chunk.strip():
+                        try:
+                            data = json.loads(chunk)
+                            if "response" in data:
+                                full_text += data["response"]
+                        except Exception:
+                            continue
+
+                # limpieza básica de markdown
+                for md_token in ["**", "*", "###", "##", "#", "`"]:
+                    full_text = full_text.replace(md_token, "")
+
+                return full_text.strip()
+
+        except Exception as e:
+            return f"❌ Error durante streaming: {str(e)}"
+
+    # ======================================================================
+    @property
+    def _identifying_params(self) -> dict:
+        return {
+            "model_name": self.model_name,
+            "api_url": self.api_url,
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "streaming_enabled": USE_STREAM
+        }
