@@ -178,22 +178,27 @@ class ChatRepositoryMongo:
     def update_last_message(self, chat_id: str, ai_text: str) -> None:
         print(f"ChatRepositoryMongo.update_last_message called for chat {chat_id}")
         now = self._now()
-        result = self.col.update_one(
-            {"id": chat_id},
-            {
-                "$set": {
-                    "messages.-1.ai_text": ai_text,
-                    "messages.-1.ai_ts": now,
-                    "updated_at": now,
-                    "last_used_at": now,
+        doc = self.col.find_one({"id": chat_id}, {"messages": 1})
+        if doc and "messages" in doc and len(doc["messages"]) > 0:
+            last_index = len(doc["messages"]) - 1
+            result = self.col.update_one(
+                {"id": chat_id},
+                {
+                    "$set": {
+                        f"messages.{last_index}.ai_text": ai_text,
+                        f"messages.{last_index}.ai_ts": now,
+                        "updated_at": now,
+                        "last_used_at": now,
+                    }
                 }
-            }
-        )
-        print(f"MongoDB update result: matched={result.matched_count}, modified={result.modified_count}")
-        if result.matched_count == 0:
-            print(f"Warning: No document found with id {chat_id}")
-        elif result.modified_count == 0:
-            print(f"Warning: Document found but not modified for id {chat_id}")
+            )
+            print(f"MongoDB update result: matched={result.matched_count}, modified={result.modified_count}")
+            if result.matched_count == 0:
+                print(f"Warning: No document found with id {chat_id}")
+            elif result.modified_count == 0:
+                print(f"Warning: Document found but not modified for id {chat_id}")
+        else:
+            print(f"Warning: No messages found for chat {chat_id}")
 
     # ------------------------------------------------------
     # Documentos
