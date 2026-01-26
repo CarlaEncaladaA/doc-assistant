@@ -120,6 +120,14 @@ class ChatManager:
             return
         self.repo.update_chat_title(chat_id, clean)
 
+    def activate_chat(self, chat_id: str) -> None:
+        """Marca el chat como visible (sale de borrador)."""
+        try:
+            self.repo.activate_chat(chat_id)
+        except Exception:
+            # No queremos que esto rompa la UX si falla el repo.
+            pass
+
     # --------------------------------------------------
     # Mensajes
     # --------------------------------------------------
@@ -217,3 +225,7 @@ class ChatManager:
             cid = chat.get("id")
             if cid:
                 self.repo.remove_document_from_chat(cid, doc_id)
+
+
+# Singleton instance
+chat_manager = ChatManager()

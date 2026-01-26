@@ -10,7 +10,7 @@ from langchain.callbacks.manager import CallbackManagerForLLMRun
 from ..core.config import settings
 
 # Cambia esto si quieres usar streaming real
-USE_STREAM = False   # Puedes poner True cuando quieras probar streaming
+USE_STREAM = True   # Puedes poner True cuando quieras probar streaming
 
 
 class LocalAPILLM(LLM):
@@ -42,18 +42,37 @@ class LocalAPILLM(LLM):
 
         if not getattr(settings, "LLM_ENABLED", True):
             return "🟡 Ollama está desactivado. Puedo recuperar fragmentos, pero no generar respuesta."
+        
         # ------------------------------------------------------
-        # Prompt en español, conciso, sin markdown
+        # Check if prompt already contains RAG context
+        # (RetrievalQA sends prompts with context already formatted)
         # ------------------------------------------------------
-        formatted_prompt = (
-            "Responde SIEMPRE en español latino neutro.\n"
-            "Da respuestas claras, bien estructuradas y concisas.\n"
-            "No uses formato markdown (no asteriscos, no títulos, no código).\n"
-            "Limita tu respuesta a un máximo de 10 líneas.\n\n"
-            "Mensaje del usuario:\n"
-            f"{prompt}\n\n"
-            "Respuesta del asistente en español (sin markdown):\n"
-        )
+        has_rag_context = any(phrase in prompt.lower() for phrase in [
+            "use the following", "context:", "pieces of context", 
+            "based on the", "given the context"
+        ])
+        
+        if has_rag_context:
+            # Don't wrap - RetrievalQA already formatted it with context
+            # Just add Spanish instruction at the beginning
+            formatted_prompt = (
+                "Responde SIEMPRE en español latino neutro. "
+                "Da respuestas claras, bien estructuradas y concisas. "
+                "No uses formato markdown. "
+                "Usa SOLO la información del contexto proporcionado.\n\n"
+                f"{prompt}"
+            )
+        else:
+            # Direct user message without RAG context
+            formatted_prompt = (
+                "Responde SIEMPRE en español latino neutro.\n"
+                "Da respuestas claras, bien estructuradas y concisas.\n"
+                "No uses formato markdown (no asteriscos, no títulos, no código).\n"
+                "Limita tu respuesta a un máximo de 10 líneas.\n\n"
+                "Mensaje del usuario:\n"
+                f"{prompt}\n\n"
+                "Respuesta del asistente en español (sin markdown):\n"
+            )
 
         payload = {
             "model": self.model_name,
@@ -127,14 +146,16 @@ class LocalAPILLM(LLM):
 
                 full_text = ""
 
-                for chunk in response.iter_text():
-                    if chunk.strip():
-                        try:
-                            data = json.loads(chunk)
-                            if "response" in data:
-                                full_text += data["response"]
-                        except Exception:
-                            continue
+                # Ollama stream devuelve NDJSON: una línea JSON por chunk
+                for line in response.iter_lines():
+                    if not line:
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except Exception:
+                        continue
+                    if "response" in data:
+                        full_text += data["response"]
 
                 # limpieza básica de markdown
                 for md_token in ["**", "*", "###", "##", "#", "`"]:
@@ -146,12 +167,78 @@ class LocalAPILLM(LLM):
             return f"❌ Error durante streaming: {str(e)}"
 
     # ======================================================================
-    @property
-    def _identifying_params(self) -> dict:
-        return {
-            "model_name": self.model_name,
-            "api_url": self.api_url,
-            "temperature": self.temperature,
-            "max_tokens": self.max_tokens,
-            "streaming_enabled": USE_STREAM
+    #  STREAMING GENERATOR (for real-time streaming)
+    # ======================================================================
+    def stream_response(self, prompt: str, stop: Optional[List[str]] = None) -> str:
+        """
+        Generator that yields response chunks in real-time.
+        """
+        if not getattr(settings, "LLM_ENABLED", True):
+            yield "🟡 Ollama está desactivado. Puedo recuperar fragmentos, pero no generar respuesta."
+            return
+        
+        # Same prompt formatting as _call
+        has_rag_context = any(phrase in prompt.lower() for phrase in [
+            "use the following", "context:", "pieces of context", 
+            "based on the", "given the context"
+        ])
+        
+        if has_rag_context:
+            formatted_prompt = (
+                "Responde SIEMPRE en español latino neutro. "
+                "Da respuestas claras, bien estructuradas y concisas. "
+                "No uses formato markdown. "
+                "Usa SOLO la información del contexto proporcionado.\n\n"
+                f"{prompt}"
+            )
+        else:
+            formatted_prompt = (
+                "Responde SIEMPRE en español latino neutro.\n"
+                "Da respuestas claras, bien estructuradas y concisas.\n"
+                "No uses formato markdown (no asteriscos, no títulos, no código).\n"
+                "Limita tu respuesta a un máximo de 10 líneas.\n\n"
+                "Mensaje del usuario:\n"
+                f"{prompt}\n\n"
+                "Respuesta del asistente en español (sin markdown):\n"
+            )
+
+        payload = {
+            "model": self.model_name,
+            "prompt": formatted_prompt,
+            "stream": True
         }
+
+        timeout = httpx.Timeout(
+            connect=settings.LLM_CONNECT_TIMEOUT,
+            read=settings.LLM_TIMEOUT,
+            write=settings.LLM_TIMEOUT,
+            pool=settings.LLM_TIMEOUT,
+        )
+
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                with client.stream(
+                    "POST",
+                    self.api_url,
+                    json=payload,
+                    headers={"Content-Type": "application/json"}
+                ) as response:
+                    response.raise_for_status()
+
+                    for line in response.iter_lines():
+                        if not line:
+                            continue
+                        try:
+                            data = json.loads(line)
+                        except Exception:
+                            continue
+                        if "response" in data:
+                            text_chunk = data["response"]
+                            # Basic markdown cleanup
+                            for md_token in ["**", "*", "###", "##", "#", "`"]:
+                                text_chunk = text_chunk.replace(md_token, "")
+                            if text_chunk.strip():
+                                yield text_chunk
+
+        except Exception as e:
+            yield f"❌ Error: {str(e)}"

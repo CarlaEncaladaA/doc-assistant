@@ -4,7 +4,7 @@ import UploadDocument from "../documents/UploadDocument";
 import ModalPDF from "../documents/ModalPDF";
 import ConnectFolderModal from "../documents/ConnectFolderModal";
 
-const API_BASE = import.meta.env.VITE_API_URL;
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -84,7 +84,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
     return { ok: false, reason: "timeout" };
 }
 
-    export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated }) {
+    export default function QueryBox({ onSend, chatId, disabled, onDocumentsUpdated, docIds = [] }) {
     const [question, setQuestion] = useState("");
     const [showMenu, setShowMenu] = useState(false);
     const [showUpload, setShowUpload] = useState(false);
@@ -92,7 +92,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
     const [loading, setLoading] = useState(false);
     const [pendingDocs, setPendingDocs] = useState(0);
 
-    const canInteract = !loading && !disabled && !!chatId;
+    const canInteract = !disabled && !!chatId;
 
     // =============================
     //   ENVIAR MENSAJE NORMAL
@@ -129,27 +129,100 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
         const res = await fetch(`${API_BASE}/chats/${chatId}/query`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ question: trimmed, doc_ids: [] }),
+            body: JSON.stringify({ question: trimmed, doc_ids: docIds, stream: true }),
         });
 
-        let data = {};
-        try {
-            data = await res.json();
-        } catch (err) {
-            console.error("Error parseando JSON de /chats/{id}/query:", err);
-            // dejamos data = {}, pero no rompemos nada
+        if (!res.ok) {
+            // Handle non-streaming error
+            let data = {};
+            try {
+                data = await res.json();
+            } catch (err) {
+                console.error("Error parseando JSON:", err);
+            }
+            onSend({
+                type: "error",
+                text: data.detail || data.error || `Error al procesar la consulta (HTTP ${res.status}).`,
+            });
+            return;
         }
 
-        if (res.ok) {
-            onSend({ type: "ai", text: data.answer || "Sin respuesta generada." });
+        // Check if response is streaming
+        const contentType = res.headers.get("content-type");
+        if (contentType && contentType.includes("text/event-stream")) {
+            // Handle streaming response
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let fullMessage = "";
+            let sources = [];
+            let docCount = 0;
+            let processingTime = 0;
+
+            const readStream = async () => {
+                try {
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+
+                        const chunk = decoder.decode(value, { stream: true });
+                        const lines = chunk.split('\n');
+
+                        for (const line of lines) {
+                            if (line.startsWith('data: ')) {
+                                try {
+                                    const data = JSON.parse(line.slice(6));
+                                    
+                                    if (data.chunk) {
+                                        fullMessage += data.chunk;
+                                        // Update the message in real-time
+                                        onSend({ type: "ai", text: fullMessage, streaming: true });
+                                    } else if (data.done) {
+                                        sources = data.sources || [];
+                                        docCount = data.doc_count || 0;
+                                        processingTime = data.processing_time || 0;
+                                        // Final update without streaming flag
+                                        onSend({ type: "ai", text: fullMessage });
+                                        break;
+                                    } else if (data.error) {
+                                        onSend({
+                                            type: "error",
+                                            text: `Error en streaming: ${data.error}`,
+                                        });
+                                        return;
+                                    }
+                                } catch (e) {
+                                    console.error("Error parsing SSE data:", e);
+                                }
+                            }
+                        }
+                    }
+                } catch (error) {
+                    console.error("Error reading stream:", error);
+                    onSend({
+                        type: "error",
+                        text: "Error al leer la respuesta en streaming.",
+                    });
+                }
+            };
+
+            await readStream();
         } else {
-            onSend({
-            type: "error",
-            text:
-                data.detail ||
-                data.error ||
-                `Error al procesar la consulta (HTTP ${res.status}).`,
-            });
+            // Handle non-streaming response
+            let data = {};
+            try {
+                data = await res.json();
+            } catch (err) {
+                console.error("Error parseando JSON:", err);
+            }
+
+            if (res.ok) {
+                onSend({ type: "ai", text: data.answer || "Sin respuesta generada." });
+            } else {
+                onSend({
+                    type: "error",
+                    text: data.detail || data.error || `Error al procesar la consulta (HTTP ${res.status}).`,
+                });
+            }
         }
         } catch (err) {
         console.error("Error en fetch /chats/{id}/query:", err);
@@ -175,6 +248,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
         }
 
         onSend({ type: "document", text: file.name });
+        setPendingDocs((p) => p + 1);
 
         const formData = new FormData();
         formData.append("file", file);
@@ -241,10 +315,12 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
                     text: `Documento "${file.name}" sigue procesándose. Espera unos segundos y vuelve a abrir "Ver documentos del chat".`,
                 });
                 }
+                setPendingDocs((p) => Math.max(0, p - 1));
             })
             .catch((e) => {
                 onSend({ type: "error", text: String(e?.message || e) });
                 if (onDocumentsUpdated) onDocumentsUpdated();
+                setPendingDocs((p) => Math.max(0, p - 1));
             });
 
         } catch (err) {
@@ -347,7 +423,7 @@ async function waitForDocProcessed(docId, timeoutMs = 180000) {
             {/* ENVIAR */}
             <button
             type="submit"
-            disabled={!question.trim() || !canInteract}
+            disabled={!question.trim() || loading || !canInteract}
             className="
                 w-10 h-10 flex items-center justify-center rounded-full
                 transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed

@@ -2,6 +2,7 @@
 import os
 import shutil
 import uuid
+import logging
 from pathlib import Path
 from typing import Dict, Any, List
 
@@ -9,15 +10,17 @@ from fastapi import UploadFile
 from langchain.schema import Document
 
 from ..core import settings, DocumentProcessor, VectorStoreManager
-from ..core.chat_manager import ChatManager
-from ..core.events import event_bus
+from ..core.chat_manager import chat_manager
+
+# Configure logging
+logger = logging.getLogger(__name__)
 
 
 class DocumentsService:
     def __init__(self):
         self.processor = DocumentProcessor()
         self.vector_store_manager = VectorStoreManager()
-        self.chat_manager = ChatManager()
+        self.chat_manager = chat_manager
 
         # carpeta física donde guardas PDFs
         self.upload_dir = settings.UPLOAD_DIR
@@ -28,10 +31,19 @@ class DocumentsService:
         Guarda el PDF físicamente en uploads/{doc_id}.pdf
         Devuelve un Path (NO string).
         """
-        pdf_path = self.upload_dir / f"{doc_id}.pdf"
-        with open(pdf_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-        return pdf_path
+        try:
+            pdf_path = self.upload_dir / f"{doc_id}.pdf"
+            logger.info(f"Saving uploaded file to {pdf_path}")
+            
+            with open(pdf_path, "wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+            
+            logger.info(f"Successfully saved file: {file.filename} as {doc_id}.pdf")
+            return pdf_path
+            
+        except Exception as e:
+            logger.error(f"Error saving upload {file.filename}: {e}")
+            raise
 
     def process_and_attach_to_chat(
         self,
@@ -53,12 +65,15 @@ class DocumentsService:
             # Asegurarnos de que sea Path aunque llegue como string
             pdf_path = Path(pdf_path)
 
+            logger.info(f"Starting background processing for doc_id={doc_id}, chat_id={chat_id}")
+            
             status_dict[doc_id]["status"] = "processing"
             status_dict[doc_id]["detail"] = "Procesando PDF y creando embeddings..."
 
             returned_id, chunks = self.processor.process_pdf(pdf_path, doc_id=doc_id)
 
             num_new_chunks = len(chunks)
+            logger.info(f"PDF processed: {num_new_chunks} chunks created for {filename}")
 
             # --------------------------------------------------
             # 1) Verificar límites de PDFs / chunks por chat
@@ -76,16 +91,20 @@ class DocumentsService:
             projected_chunks = total_existing_chunks + (num_new_chunks if is_new_doc_for_chat else 0)
             projected_docs = len(existing_doc_ids) + (1 if is_new_doc_for_chat else 0)
 
-            if (
-                projected_docs > settings.MAX_PDFS_PER_CHAT
-                or projected_chunks > settings.MAX_CHUNKS_PER_CHAT
-            ):
+            # ✅ Si el chat está en modo "carpeta conectada", permite más PDFs
+            chat = self.chat_manager.get_chat(chat_id) or {}
+            is_folder_mode = bool(chat.get("folder_path"))
+            max_docs = settings.MAX_PDFS_PER_FOLDER if is_folder_mode else settings.MAX_PDFS_PER_CHAT
+            max_chunks = settings.MAX_CHUNKS_PER_CHAT
+
+            if projected_docs > max_docs or projected_chunks > max_chunks:
+                logger.warning(f"Document limits exceeded for chat {chat_id}")
                 status_dict[doc_id]["status"] = "error"
                 status_dict[doc_id]["detail"] = (
                     f"Este chat ya alcanzó el límite de documentos "
-                    f"({settings.MAX_PDFS_PER_CHAT}) o de chunks "
-                    f"({settings.MAX_CHUNKS_PER_CHAT}). "
-                    "Crea un nuevo chat o usa la opción 'Conectar carpeta'."
+                    f"({max_docs}) o de chunks "
+                    f"({max_chunks}). "
+                    "Crea un nuevo chat o reduce el tamaño de la colección."
                 )
                 try:
                     if pdf_path.exists():
@@ -101,20 +120,26 @@ class DocumentsService:
             # --------------------------------------------------
             already_indexed = self.vector_store_manager.document_exists(doc_id)
             if not already_indexed:
+                logger.info(f"Creating new vector store for doc_id={doc_id}")
                 self.vector_store_manager.create_vector_store(doc_id, chunks, filename)
+            else:
+                logger.info(f"Vector store already exists for doc_id={doc_id}, skipping creation")
 
             # Guardar archivo final con formato esperado
             final_path = self.upload_dir / f"{doc_id}_{filename}"
             try:
                 if pdf_path.exists():
                     pdf_path.rename(final_path)
-            except Exception:
+                    logger.debug(f"Renamed {pdf_path} to {final_path}")
+            except Exception as e:
+                logger.warning(f"Error renaming file: {e}")
                 pass
 
             # --------------------------------------------------
             # 3) Asociar documento al chat
             # --------------------------------------------------
             if is_new_doc_for_chat:
+                logger.info(f"Attaching document {doc_id} to chat {chat_id}")
                 self.chat_manager.attach_document_to_chat(
                     chat_id=chat_id,
                     doc_id=doc_id,
@@ -126,239 +151,27 @@ class DocumentsService:
             # 4) Actualizar índice FAISS del chat (colección)
             # --------------------------------------------------
             try:
+                logger.info(f"Merging doc {doc_id} into chat store {chat_id}")
                 self.vector_store_manager.merge_doc_into_chat_store(chat_id, doc_id)
-            except Exception:
+            except Exception as e:
                 # No romper el flujo si el cache falla
+                logger.warning(f"Error merging into chat store: {e}")
                 pass
 
             # --------------------------------------------------
-            # 5) Marcar como listo + notificar por SSE
+            # 5) Marcar como listo
             # --------------------------------------------------
             status_dict[doc_id]["status"] = "ready"
             status_dict[doc_id]["detail"] = "Documento procesado correctamente."
-
-            try:
-                event_bus.publish(
-                    {
-                        "type": "document_ready",
-                        "event": "documents_updated",  # <- para Workspace
-                        "chat_id": chat_id,
-                        "doc_id": doc_id,
-                        "filename": filename,
-                        "chunks": num_new_chunks,
-                    }
-                )
-            except Exception:
-                pass
+            logger.info(f"Document {doc_id} successfully processed for chat {chat_id}")
 
         except Exception as e:
+            logger.error(f"Error processing document {doc_id}: {e}", exc_info=True)
             status_dict[doc_id]["status"] = "error"
             status_dict[doc_id]["detail"] = str(e)
 
     def delete_document(self, doc_id: str) -> bool:
         # TODO: aquí deberías llamar a vector_store_manager.delete_document()
         # y a chat_manager.remove_document_from_all_chats(doc_id)
-        try:
-            event_bus.publish(
-                {
-                    "type": "document_deleted",
-                    "event": "documents_updated",
-                    "doc_id": doc_id,
-                }
-            )
-        except Exception:
-            pass
         return True
 
-    def connect_chat_to_folder(self, chat_id: str, files: List[UploadFile]) -> Dict[str, Any]:
-        """
-        Conecta un chat a una 'carpeta lógica' formada por muchos PDFs.
-        """
-        # Filtrar solo PDFs válidos
-        pdf_files = [
-            f for f in files
-            if f.filename and f.filename.lower().endswith(".pdf")
-        ]
-
-        total_files = len(pdf_files)
-
-        if total_files == 0:
-            return {
-                "status": "error",
-                "detail": "No se recibieron archivos PDF válidos.",
-                "chat_id": chat_id,
-            }
-
-        if total_files > settings.MAX_PDFS_PER_FOLDER:
-            return {
-                "status": "error",
-                "detail": (
-                    f"La carpeta seleccionada contiene {total_files} PDFs, "
-                    f"y el límite permitido es de {settings.MAX_PDFS_PER_FOLDER}. "
-                    "Selecciona una carpeta más pequeña o divide tus documentos."
-                ),
-                "chat_id": chat_id,
-            }
-
-        folder_id = f"folder_{uuid.uuid4().hex}"
-        folder_docs: List[Document] = []
-
-        base_folder_dir = self.upload_dir / "folders" / folder_id
-        base_folder_dir.mkdir(parents=True, exist_ok=True)
-
-        processed_ok = 0
-        processed_total = 0
-
-        # Notificar inicio de procesamiento
-        try:
-            event_bus.publish({
-                "type": "folder_start",
-                "chat_id": chat_id,
-                "folder_id": folder_id,
-                "total": total_files,
-            })
-        except Exception:
-            pass
-
-        for file in pdf_files:
-            processed_total += 1
-            filename = os.path.basename(file.filename)
-
-            # Guardar PDF en disco dentro de la carpeta lógica
-            dest_path = base_folder_dir / filename
-            try:
-                with open(dest_path, "wb") as buffer:
-                    shutil.copyfileobj(file.file, buffer)
-            except Exception:
-                # seguir con los demás archivos
-                continue
-
-            # Procesar PDF -> doc_id + chunks (usando Path, no str)
-            try:
-                doc_id, chunks = self.processor.process_pdf(dest_path)
-            except Exception:
-                try:
-                    event_bus.publish({
-                        "type": "folder_progress",
-                        "chat_id": chat_id,
-                        "folder_id": folder_id,
-                        "processed": processed_total,
-                        "ok": processed_ok,
-                        "filename": filename,
-                        "status": "error",
-                    })
-                except Exception:
-                    pass
-                continue
-
-            if not doc_id:
-                doc_id = dest_path.stem
-
-            # Crear FAISS individual si no existe
-            try:
-                if not self.vector_store_manager.document_exists(doc_id):
-                    self.vector_store_manager.create_vector_store(doc_id, chunks, filename)
-            except Exception:
-                try:
-                    event_bus.publish({
-                        "type": "folder_progress",
-                        "chat_id": chat_id,
-                        "folder_id": folder_id,
-                        "processed": processed_total,
-                        "ok": processed_ok,
-                        "filename": filename,
-                        "status": "error_index",
-                    })
-                except Exception:
-                    pass
-                continue
-
-            # Documento representativo para índice de carpeta
-            summary_text = " ".join(c.page_content for c in chunks[:3])
-            if not summary_text:
-                summary_text = f"Contenido del documento {filename}"
-
-            folder_docs.append(
-                Document(
-                    page_content=summary_text[:1000],
-                    metadata={
-                        "doc_id": doc_id,
-                        "filename": filename,
-                    },
-                )
-            )
-            processed_ok += 1
-
-            try:
-                event_bus.publish({
-                    "type": "folder_progress",
-                    "chat_id": chat_id,
-                    "folder_id": folder_id,
-                    "processed": processed_total,
-                    "ok": processed_ok,
-                    "filename": filename,
-                    "status": "ok",
-                })
-            except Exception:
-                pass
-
-        if not folder_docs:
-            try:
-                event_bus.publish({
-                    "type": "folder_error",
-                    "chat_id": chat_id,
-                    "folder_id": folder_id,
-                    "detail": "No se pudo procesar ningún PDF de la carpeta.",
-                })
-            except Exception:
-                pass
-
-            return {
-                "status": "error",
-                "detail": "No se pudo procesar ningún PDF de la carpeta.",
-                "chat_id": chat_id,
-            }
-
-        # Crear índice FAISS a nivel de documento para la carpeta
-        try:
-            self.vector_store_manager.create_folder_doc_index(folder_id, folder_docs)
-        except Exception as e:
-            try:
-                event_bus.publish({
-                    "type": "folder_error",
-                    "chat_id": chat_id,
-                    "folder_id": folder_id,
-                    "detail": f"Error creando el índice de la carpeta: {e}",
-                })
-            except Exception:
-                pass
-
-            return {
-                "status": "error",
-                "detail": "Ocurrió un problema al crear el índice de la carpeta.",
-                "chat_id": chat_id,
-            }
-
-        # Asociar carpeta al chat
-        self.chat_manager.set_chat_folder(chat_id, folder_id)
-
-        # Notificar carpeta conectada / terminada
-        try:
-            event_bus.publish({
-                "type": "folder_done",
-                "event": "documents_updated",  # <- para Workspace
-                "chat_id": chat_id,
-                "folder_id": folder_id,
-                "files_processed": processed_ok,
-                "total": total_files,
-            })
-        except Exception:
-            pass
-
-        return {
-            "status": "ok",
-            "chat_id": chat_id,
-            "folder_id": folder_id,
-            "files_processed": processed_ok,
-            "total": total_files,
-        }

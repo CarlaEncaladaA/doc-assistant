@@ -20,6 +20,10 @@ class QueryRequest(BaseModel):
         default=False,
         description="Si es True, fuerza a usar el índice FAISS global (modo /query)"
     )
+    stream: bool = Field(
+        default=True,
+        description="Si es True, la respuesta se transmite en streaming"
+    )
 
 class QueryResponse(BaseModel):
     """Response schema for document queries"""

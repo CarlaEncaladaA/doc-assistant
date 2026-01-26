@@ -37,6 +37,22 @@ class ChatRepository:
         """Actualiza el título del chat."""
         raise NotImplementedError
 
+    # ---------------- Visibilidad (borrador vs visible) ----------------
+    def activate_chat(self, chat_id: str) -> None:
+        """
+        Marca el chat como "visible" (deja de ser borrador).
+
+        Requisito de UX:
+        - Al refrescar, el frontend crea un chat vacío.
+        - Ese chat NO debe aparecer en el historial hasta que el usuario
+          interactúe por primera vez: primer mensaje o primera carga de PDF.
+
+        Esta llamada debe:
+        - setear is_draft = False
+        - actualizar updated_at / last_used_at
+        """
+        raise NotImplementedError
+
     # ---------------- Mensajes ----------------
     def add_message(self, chat_id: str, msg: Dict[str, Any]) -> None:
         """

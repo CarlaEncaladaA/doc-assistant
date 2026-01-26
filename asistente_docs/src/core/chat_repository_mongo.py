@@ -7,7 +7,7 @@ Se usa cuando settings.CHAT_STORAGE == "mongo".
 from __future__ import annotations
 
 from typing import List, Dict, Optional, Any
-from datetime import datetime
+from datetime import datetime, timedelta
 import uuid
 
 from pymongo import MongoClient, ASCENDING, DESCENDING
@@ -49,6 +49,14 @@ class ChatRepositoryMongo(ChatRepository):
             self.col.create_index([("updated_at", DESCENDING)])
             # Nuevo índice para ordenar por último uso
             self.col.create_index([("last_used_at", DESCENDING)])
+            # Para filtrar borradores rápidamente
+            self.col.create_index([("is_draft", ASCENDING)])
+            # ✅ TTL: eliminar borradores abandonados automáticamente.
+            # Nota: TTL requiere un campo tipo Date (datetime), no string.
+            self.col.create_index(
+                [("draft_expires_at", ASCENDING)],
+                expireAfterSeconds=0,
+            )
         except Exception:
             pass
 
@@ -64,6 +72,8 @@ class ChatRepositoryMongo(ChatRepository):
     def create_chat(self, title: str = "Nuevo chat") -> str:
         chat_id = str(uuid.uuid4())
         now = self._now()
+        # ✅ TTL de 24h para borradores que nunca se usan
+        expires_at = datetime.utcnow() + timedelta(hours=24)
         doc = {
             "id": chat_id,
             "title": title,
@@ -71,6 +81,11 @@ class ChatRepositoryMongo(ChatRepository):
             "updated_at": now,
             # Nuevo campo: último uso (inicia igual que created_at/updated_at)
             "last_used_at": now,
+            # NUEVO: por defecto los chats recién creados son borradores
+            # (no aparecen en el historial hasta la primera interacción)
+            "is_draft": True,
+            # ✅ Campo Date para TTL
+            "draft_expires_at": expires_at,
             "messages": [],
             "documents": [],
             "document_ids": [],
@@ -80,11 +95,28 @@ class ChatRepositoryMongo(ChatRepository):
         return chat_id
 
     def list_chats(self) -> List[Dict[str, Any]]:
-        # Ordenar primero por last_used_at (si existe) y luego por updated_at
+        # ✅ UX: NO listar chats borradores (is_draft=True)
+        # Si el campo no existe (chats antiguos), se consideran visibles.
         return list(
-            self.col.find({}, {"_id": 0}).sort(
+            self.col.find({"is_draft": {"$ne": True}}, {"_id": 0}).sort(
                 [("last_used_at", DESCENDING), ("updated_at", DESCENDING)]
             )
+        )
+
+    def activate_chat(self, chat_id: str) -> None:
+        """Marca un chat como visible (sale de borrador) y desactiva TTL."""
+        now = self._now()
+        self.col.update_one(
+            {"id": chat_id},
+            {
+                "$set": {
+                    "is_draft": False,
+                    "updated_at": now,
+                    "last_used_at": now,
+                },
+                # ✅ Si el chat ya tuvo interacción, no debe borrarse por TTL
+                "$unset": {"draft_expires_at": ""},
+            },
         )
 
     def get_chat(self, chat_id: str) -> Optional[Dict[str, Any]]:
@@ -104,7 +136,11 @@ class ChatRepositoryMongo(ChatRepository):
                     "updated_at": now,
                     # Renombrar también cuenta como "uso" del chat
                     "last_used_at": now,
+                    "is_draft": False,
                 }
+                ,
+                # ✅ Si ya tuvo interacción, no debe borrarse por TTL
+                "$unset": {"draft_expires_at": ""},
             },
         )
 
@@ -127,7 +163,10 @@ class ChatRepositoryMongo(ChatRepository):
                 "$set": {
                     "updated_at": now,
                     "last_used_at": now,  # enviar mensaje actualiza último uso
+                    "is_draft": False,     # cualquier mensaje hace visible el chat
                 },
+                # ✅ Si ya tuvo interacción, no debe borrarse por TTL
+                "$unset": {"draft_expires_at": ""},
             },
         )
 
@@ -141,7 +180,10 @@ class ChatRepositoryMongo(ChatRepository):
             "$set": {
                 "updated_at": now,
                 "last_used_at": now,  # asociar documento también cuenta como uso
+                "is_draft": False,     # subir/adjuntar documento hace visible el chat
             },
+            # ✅ Si ya tuvo interacción, no debe borrarse por TTL
+            "$unset": {"draft_expires_at": ""},
         }
 
         if doc_id:
@@ -162,7 +204,10 @@ class ChatRepositoryMongo(ChatRepository):
                 "$set": {
                     "updated_at": now,
                     "last_used_at": now,
+                    "is_draft": False,
                 },
+                # ✅ Si ya tuvo interacción, no debe borrarse por TTL
+                "$unset": {"draft_expires_at": ""},
             },
         )
 
@@ -194,6 +239,8 @@ class ChatRepositoryMongo(ChatRepository):
                     "updated_at": now,
                     "last_used_at": now,
                 },
+                # ✅ Si ya tuvo interacción, no debe borrarse por TTL
+                "$unset": {"draft_expires_at": ""},
             },
         )
         return res.modified_count > 0
@@ -210,7 +257,10 @@ class ChatRepositoryMongo(ChatRepository):
                     "folder_path": folder_path,
                     "updated_at": now,
                     "last_used_at": now,
-                }
+                    "is_draft": False,  # conectar carpeta hace visible el chat
+                },
+                # ✅ Si ya tuvo interacción, no debe borrarse por TTL
+                "$unset": {"draft_expires_at": ""},
             },
         )
         return res.modified_count > 0

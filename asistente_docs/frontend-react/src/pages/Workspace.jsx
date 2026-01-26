@@ -4,7 +4,7 @@ import PDFWorkspaceTabs from "../components/documents/PDFWorkspaceTabs";
 import WorkspaceQueryBox from "../components/documents/WorkspaceQueryBox";
 import ModalPDF from "../components/documents/ModalPDF";
 
-const API_BASE = import.meta.env.VITE_API_URL;
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const MAX_TABS = 15;
 const MAX_UPLOAD_WORKSPACE = 10; // límite de PDFs por subida
 

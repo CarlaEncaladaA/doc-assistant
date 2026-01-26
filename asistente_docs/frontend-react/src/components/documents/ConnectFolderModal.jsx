@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X, FolderOpen, AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 
-const API_BASE = import.meta.env.VITE_API_URL;
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnected }) {
     const [files, setFiles] = useState([]);
@@ -212,17 +212,24 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
                         >
                             <FolderOpen size={32} />
                             <p className="text-sm text-[var(--text-soft)] text-center">
-                                Haz clic para seleccionar una carpeta con PDFs. Solo se
-                                tendrán en cuenta los archivos{" "}
-                                <span className="font-semibold">.pdf</span>. El límite máximo
-                                recomendado es de 1000 documentos.
+                                Selecciona una carpeta que contenga archivos PDF. El sistema
+                                cargará automáticamente todos los PDFs encontrados.
                             </p>
+                            <button
+                                type="button"
+                                onClick={() => document.getElementById('folder-input').click()}
+                                className="px-4 py-2 bg-[var(--accent)] text-white rounded-lg text-sm hover:opacity-90 transition"
+                                disabled={loading}
+                            >
+                                Seleccionar carpeta
+                            </button>
                             <input
+                                id="folder-input"
                                 type="file"
                                 multiple
                                 directory="true"
                                 webkitdirectory="true"
-                                className="mt-2 text-sm"
+                                className="hidden"
                                 onChange={handleFileChange}
                                 disabled={loading}
                             />

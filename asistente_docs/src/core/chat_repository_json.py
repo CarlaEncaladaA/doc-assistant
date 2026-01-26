@@ -62,6 +62,10 @@ class _LocalJsonChatStorage:
             "title": title,
             "created_at": now,
             "updated_at": now,
+            "last_used_at": now,
+            # NUEVO: por defecto los chats recién creados son borradores
+            # (no aparecen en el historial hasta la primera interacción)
+            "is_draft": True,
             "messages": [],
             "documents": [],
             "document_ids": [],
@@ -71,8 +75,23 @@ class _LocalJsonChatStorage:
         return chat_id
 
     def list_chats(self) -> List[Dict[str, Any]]:
-        items = list(self.chats.values())
-        return sorted(items, key=lambda x: x.get("updated_at", ""), reverse=True)
+        # ✅ UX: NO listar chats borradores (is_draft=True)
+        items = [c for c in self.chats.values() if c.get("is_draft") is not True]
+        return sorted(
+            items,
+            key=lambda x: (x.get("last_used_at", ""), x.get("updated_at", "")),
+            reverse=True,
+        )
+
+    def activate_chat(self, chat_id: str) -> None:
+        chat = self.chats.get(chat_id)
+        if not chat:
+            return
+        now = self._now()
+        chat["is_draft"] = False
+        chat["updated_at"] = now
+        chat["last_used_at"] = now
+        self._save()
 
     def get_chat(self, chat_id: str) -> Optional[Dict[str, Any]]:
         return self.chats.get(chat_id)
@@ -89,7 +108,10 @@ class _LocalJsonChatStorage:
         if not chat:
             return
         chat["title"] = title
-        chat["updated_at"] = self._now()
+        now = self._now()
+        chat["updated_at"] = now
+        chat["last_used_at"] = now
+        chat["is_draft"] = False
         self._save()
 
     # ------------------------------------------------------
@@ -108,7 +130,10 @@ class _LocalJsonChatStorage:
                 "ts": msg.get("ts") or self._now(),
             }
         )
-        chat["updated_at"] = self._now()
+        now = self._now()
+        chat["updated_at"] = now
+        chat["last_used_at"] = now
+        chat["is_draft"] = False
         self._save()
 
     # ------------------------------------------------------
@@ -129,7 +154,10 @@ class _LocalJsonChatStorage:
         if doc_id and doc_id not in chat["document_ids"]:
             chat["document_ids"].append(doc_id)
         chat["documents"].append(doc)
-        chat["updated_at"] = self._now()
+        now = self._now()
+        chat["updated_at"] = now
+        chat["last_used_at"] = now
+        chat["is_draft"] = False
         self._save()
 
     def add_document_to_chat(self, chat_id: str, doc_id: str) -> None:
@@ -141,7 +169,10 @@ class _LocalJsonChatStorage:
 
         if doc_id not in chat["document_ids"]:
             chat["document_ids"].append(doc_id)
-            chat["updated_at"] = self._now()
+            now = self._now()
+            chat["updated_at"] = now
+            chat["last_used_at"] = now
+            chat["is_draft"] = False
             self._save()
 
     def get_documents_for_chat(self, chat_id: str) -> List[str]:
@@ -184,7 +215,10 @@ class _LocalJsonChatStorage:
         if not chat:
             return False
         chat["folder_path"] = folder_path
-        chat["updated_at"] = self._now()
+        now = self._now()
+        chat["updated_at"] = now
+        chat["last_used_at"] = now
+        chat["is_draft"] = False
         self._save()
         return True
 
@@ -218,6 +252,9 @@ class ChatRepositoryJSON(ChatRepository):
 
     def update_chat_title(self, chat_id: str, title: str) -> None:
         self.store.update_chat_title(chat_id, title)
+
+    def activate_chat(self, chat_id: str) -> None:
+        self.store.activate_chat(chat_id)
 
     # Mensajes
     def add_message(self, chat_id: str, msg: Dict[str, Any]) -> None:

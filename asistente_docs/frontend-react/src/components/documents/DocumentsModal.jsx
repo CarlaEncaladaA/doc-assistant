@@ -1,5 +1,8 @@
 // src/components/documents/DocumentsModal.jsx
-import { X, FileText } from "lucide-react";
+import { X, FileText, ExternalLink, Download } from "lucide-react";
+
+/*const API_BASE = "http://localhost:8000";*/
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 function formatBytes(bytes) {
     if (!bytes || isNaN(bytes)) return "";
@@ -176,6 +179,35 @@ function formatBytes(bytes) {
                             </div>
                             )}
                         </div>
+                        </div>
+
+                        <div className="flex gap-1">
+                            <button
+                                onClick={() => window.open(`${API_BASE}/files/${id}`, '_blank')}
+                                className="px-2 py-1 text-xs rounded border hover:bg-[var(--bg-soft)] transition"
+                                style={{
+                                    borderColor: "var(--border-soft)",
+                                    color: "var(--text-main)",
+                                }}
+                                title="Abrir documento"
+                            >
+                                <ExternalLink size={14} />
+                            </button>
+                            <button
+                                onClick={() => {
+                                    const link = document.createElement('a');
+                                    link.href = `${API_BASE}/files/${id}?download=true`;
+                                    link.click();
+                                }}
+                                className="px-2 py-1 text-xs rounded border hover:bg-[var(--bg-soft)] transition"
+                                style={{
+                                    borderColor: "var(--border-soft)",
+                                    color: "var(--text-main)",
+                                }}
+                                title="Descargar documento"
+                            >
+                                <Download size={14} />
+                            </button>
                         </div>
                     </div>
                     );

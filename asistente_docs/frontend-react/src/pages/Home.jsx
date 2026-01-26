@@ -6,7 +6,7 @@ import TypingIndicator from "../components/chat/TypingIndicator";
 import ChatTransitionWrapper from "../components/chat/ChatTransitionWrapper";
 import DocumentsModal from "../components/documents/DocumentsModal";
 
-const API_BASE = import.meta.env.VITE_API_URL;
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function Home({
     chatKey,
@@ -84,13 +84,19 @@ export default function Home({
         setChatId(chat.id);
         setIsCreatingChat(false);
         setMessages(chat.messages || []);
-        localStorage.setItem("chatId", chat.id);
 
-        // ✅ CLAVE: prioriza documentos que ya vienen en el chat
-        if (Array.isArray(chat.documents)) {
-            setChatDocuments(chat.documents);
-        } else {
-            await loadDocumentsForChat(chat.document_ids || []);
+        // ✅ CLAVE: cargar documentos desde el endpoint dedicado
+        try {
+            const docsRes = await fetch(`${API_BASE}/chats/${chat.id}/documents`);
+            if (docsRes.ok) {
+                const docsData = await docsRes.json();
+                setChatDocuments(docsData.documents || []);
+            } else {
+                setChatDocuments([]);
+            }
+        } catch (err) {
+            console.error("Error cargando documentos del chat", err);
+            setChatDocuments([]);
         }
         } catch (err) {
         console.error("Error al cargar chat existente", err);
@@ -126,7 +132,6 @@ export default function Home({
         setMessages([]);
         setChatDocuments([]); // ✅ importante para que el modal no se quede con docs viejos
         setIsCreatingChat(false);
-        localStorage.setItem("chatId", newId);
 
         if (onChatCreated) onChatCreated(newId);
         } catch (err) {
@@ -158,9 +163,8 @@ export default function Home({
             return;
         }
 
-        const stored = localStorage.getItem("chatId");
-        if (stored) await loadExistingChat(stored, seq);
-        else await createNewChat(seq);
+        // Always create new chat on refresh
+        await createNewChat(seq);
         };
 
         init();
@@ -196,19 +200,51 @@ export default function Home({
             return;
         }
 
+        // subida de documento (se muestra en chat y vuelve visible el chat en historial)
+        if (type === "document") {
+            const isFirstInteraction = messages.length === 0;
+            addMessage("document", text);
+            if (isFirstInteraction && onChatUpdated) {
+                onChatUpdated();
+            }
+            return;
+        }
+
         // respuesta de la IA
         if (type === "ai") {
-            addMessage("ai", text || "Sin respuesta");
-            setIsTyping(false);
+            // ✅ Evita duplicar la respuesta final cuando se usa streaming.
+            // En streaming: vamos actualizando el último mensaje AI.
+            // En el "done": reemplazamos el último AI (si existe) en vez de agregar uno nuevo.
+            setMessages((prev) => {
+                const last = prev[prev.length - 1];
+                const nextText = text || "Sin respuesta";
+
+                // Si ya existe un mensaje AI al final, lo actualizamos.
+                if (last && last.type === "ai") {
+                    const next = [...prev];
+                    next[next.length - 1] = { ...last, text: nextText };
+                    return next;
+                }
+
+                // Si no existe AI todavía (primer chunk), lo agregamos.
+                return [...prev, { type: "ai", text: nextText }];
+            });
+
+            // cuando llega el final (streaming=false) apagamos typing
+            if (!payload.streaming) setIsTyping(false);
             return;
         }
 
         // mensajes de error / sistema / documento
         if (type === "error" || type === "document" || type === "system") {
+            const isFirstInteraction = messages.length === 0;
             // los de sistema se muestran como si fueran de la IA
             const mappedType = type === "system" ? "ai" : type;
             addMessage(mappedType, text);
             setIsTyping(false);
+            if (isFirstInteraction && onChatUpdated) {
+                onChatUpdated();
+            }
             return;
         }
 
@@ -259,17 +295,12 @@ export default function Home({
         if (!chatId) return;
 
         try {
-            // ✅ lo más confiable: recargar el chat y tomar chat.documents
-            const res = await fetch(`${API_BASE}/chats/${chatId}`);
+            // ✅ Use the dedicated endpoint for chat documents
+            const res = await fetch(`${API_BASE}/chats/${chatId}/documents`);
             if (!res.ok) return;
 
-            const chat = await res.json();
-
-            if (Array.isArray(chat.documents)) {
-                setChatDocuments(chat.documents);
-            } else {
-                await loadDocumentsForChat(chat.document_ids || []);
-            }
+            const data = await res.json();
+            setChatDocuments(data.documents || []);
         } catch (err) {
             console.error("Error refrescando documentos del chat", err);
         }
@@ -317,6 +348,7 @@ export default function Home({
                     chatId={chatId}
                     disabled={isCreatingChat || !chatId}
                     onDocumentsUpdated={refreshDocuments}
+                    docIds={chatDocuments.map(d => d.id)}
                 />
             </footer>
 
