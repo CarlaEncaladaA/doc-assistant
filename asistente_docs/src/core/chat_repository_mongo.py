@@ -182,8 +182,8 @@ class ChatRepositoryMongo:
             {"id": chat_id},
             {
                 "$set": {
-                    "messages.$ .ai_text": ai_text,
-                    "messages.$ .ai_ts": now,
+                    "messages.-1.ai_text": ai_text,
+                    "messages.-1.ai_ts": now,
                     "updated_at": now,
                     "last_used_at": now,
                 }
