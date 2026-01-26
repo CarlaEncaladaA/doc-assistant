@@ -1,108 +1,142 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X, FolderOpen, AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnected }) {
-    const [relativeFolder, setRelativeFolder] = useState("");
-    const [collection, setCollection] = useState("");
-    const [recursive, setRecursive] = useState(true);
-    const [reindex, setReindex] = useState(false);
+    const [files, setFiles] = useState([]);
     const [status, setStatus] = useState(null); // { type: "success" | "error" | "info", text: string }
     const [loading, setLoading] = useState(false);
-    const [documentsList, setDocumentsList] = useState([]); // Para mostrar resultados
+    const [_, setDocumentsList] = useState([]); // Para mostrar resultados
+    const [progressText, setProgressText] = useState("");
+    const addFiles = (e) => {
+        e.stopPropagation();
+        e.preventDefault();
 
+        // Clear previous files
+        setFiles([]);
+
+        // if directory support is available
+        if (e.dataTransfer && e.dataTransfer.items) {
+            const items = e.dataTransfer.items;
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i].webkitGetAsEntry();
+                if (item) {
+                    addDirectory(item);
+                }
+            }
+            return;
+        }
+
+        // Fallback
+        const files = e.target.files || e.dataTransfer.files;
+        if (!files.length) {
+            setStatus({ type: "error", text: "Tipo de archivo no aceptado" });
+            return;
+        }
+
+        processFiles(files);
+    };
+
+    const addDirectory = (item) => {
+        if (item.isDirectory) {
+            const directoryReader = item.createReader();
+            directoryReader.readEntries((entries) => {
+                entries.forEach((entry) => {
+                    addDirectory(entry);
+                });
+            });
+        } else {
+            item.file((file) => {
+                processFiles([file]);
+            });
+        }
+    };
+
+    const processFiles = (files) => {
+        const pdfFiles = Array.from(files).filter(file => file.name.toLowerCase().endsWith('.pdf'));
+        setFiles(prev => [...prev, ...pdfFiles]);
+    };
     useEffect(() => {
         if (!isOpen) {
-            setRelativeFolder("");
-            setCollection("");
-            setRecursive(true);
-            setReindex(false);
+            setFiles([]);
             setStatus(null);
             setLoading(false);
             setDocumentsList([]);
+            setProgressText("");
         }
     }, [isOpen]);
 
     if (!isOpen) return null;
 
+    const handleFileChange = (e) => {
+        const selectedFiles = Array.from(e.target.files).filter(file => file.name.toLowerCase().endsWith('.pdf'));
+        setFiles(selectedFiles);
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!chatId || !relativeFolder.trim()) {
+        if (!chatId || files.length === 0) {
             setStatus({
                 type: "error",
-                text: "Debes especificar una ruta de carpeta relativa dentro de PDF_ROOT_DIR.",
+                text: "Debes seleccionar al menos un archivo PDF.",
             });
             return;
         }
 
         setLoading(true);
         setDocumentsList([]);
-        setStatus({
-            type: "info",
-            text: "Conectando carpeta y indexando PDFs. Este proceso puede tardar unos minutos si hay muchos documentos.",
-        });
-
-        const requestBody = {
-            chat_id: chatId,
-            relative_folder: relativeFolder.trim(),
-            collection: collection.trim() || null,
-            recursive: recursive,
-            reindex: reindex,
-        };
+        setProgressText(`Procesando ${files.length} PDF(s)...`);
 
         try {
-            const res = await fetch(`${API_BASE}/documents/connect-folder`, {
+            const formData = new FormData();
+            files.forEach(file => {
+                formData.append("files", file);
+            });
+
+            const res = await fetch(`${API_BASE}/chats/${chatId}/documents/upload-folder`, {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify(requestBody),
+                body: formData,
             });
 
             const data = await res.json();
 
             if (res.ok) {
-                // Éxito total o parcial
-                const totalProcessed = data.added + data.associated_existing;
-                const errorCount = data.errors ? data.errors.length : 0;
+                const uploadedDocs = data.documents.map(doc => ({
+                    doc_id: doc.id,
+                    filename: doc.filename,
+                    status: "added",
+                }));
+
+                setDocumentsList(uploadedDocs);
 
                 setStatus({
                     type: "success",
-                    text:
-                        totalProcessed > 0
-                            ? `Carpeta conectada. ${data.added} PDF(s) nuevos indexados, ${data.associated_existing} asociados. ${errorCount} error(es).`
-                            : `No se agregaron nuevos documentos. ${data.associated_existing} documentos asociados al chat.`,
+                    text: `Subida completada. ${data.successful} PDF(s) subidos exitosamente. ${data.failed} error(es).`,
                 });
-
-                if (data.documents && data.documents.length > 0) {
-                    setDocumentsList(data.documents);
-                }
-
                 if (onConnected) {
-                    onConnected(data);
+                    onConnected({ 
+                        documents: uploadedDocs,
+                        files_processed: data.successful,
+                        total_files: data.total_files,
+                        failed: data.failed
+                    });
                 }
-
-                // Limpiar formulario después de 2 segundos
-                setTimeout(() => {
-                    setRelativeFolder("");
-                    setCollection("");
-                }, 2000);
             } else {
-                // Error
                 setStatus({
                     type: "error",
-                    text: data.detail || "No se pudo conectar la carpeta.",
+                    text: data.detail || "Error al subir la carpeta",
                 });
             }
         } catch (err) {
             setStatus({
                 type: "error",
-                text: `Error de conexión: ${err.message}`,
+                text: `Error general: ${err.message}`,
             });
         } finally {
             setLoading(false);
+            setProgressText("");
         }
     };
 
@@ -132,14 +166,12 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
                 {/* Header */}
                 <div className="flex items-start justify-between gap-4">
                     <div>
-                        <h2 className="text-lg font-semibold flex items-center gap-2">
+                        <h2 className="flex items-center gap-2 text-lg font-semibold">
                             <FolderOpen size={20} />
-                            Conectar carpeta de PDFs
+                            Subir PDFs desde carpeta
                         </h2>
                         <p className="mt-1 text-sm text-[var(--text-soft)]">
-                            Conecta un repositorio grande (200–1000 PDFs) para hacer consultas
-                            rápidas. El sistema seleccionará automáticamente los documentos más
-                            relevantes en cada pregunta.
+                            Selecciona una carpeta para subir todos los PDFs encontrados.
                         </p>
                     </div>
 
@@ -159,8 +191,8 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
                 {/* Body */}
                 <form className="mt-4 space-y-4" onSubmit={handleSubmit}>
                     <div>
-                        <label className="block text-sm font-medium mb-1">
-                            Carpeta de PDFs
+                        <label className="block mb-1 text-sm font-medium">
+                            Seleccionar carpeta
                         </label>
                         <div
                             className="
@@ -168,11 +200,12 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
                                 rounded-xl p-4 flex flex-col items-center justify-center gap-2
                                 bg-[var(--bg-soft)]
                             "
+                            onDrop={addFiles}
+                            onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
                         >
                             <FolderOpen size={32} />
                             <p className="text-sm text-[var(--text-soft)] text-center">
-                                Selecciona una carpeta que contenga archivos PDF. El sistema
-                                cargará automáticamente todos los PDFs encontrados.
+                                Arrastra y suelta una carpeta aquí o selecciona una carpeta para subir todos los PDFs encontrados.
                             </p>
                             <button
                                 type="button"
@@ -202,7 +235,7 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
 
                     {/* Mensaje de estado / toast interno */}
                     {(status || progressText) && (
-                        <div className="space-y-2 mt-2">
+                        <div className="mt-2 space-y-2">
                             {status && (
                                 <div
                                     className={`
@@ -235,7 +268,7 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
                     )}
 
                     {/* Footer */}
-                    <div className="mt-4 flex justify-end gap-2">
+                    <div className="flex justify-end gap-2 mt-4">
                         <button
                             type="button"
                             onClick={onClose}
@@ -260,7 +293,7 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
                             "
                         >
                             {loading && <Loader2 className="animate-spin" size={16} />}
-                            {loading ? "Conectando carpeta..." : "Conectar carpeta"}
+                            {loading ? "Subiendo PDFs..." : "Subir PDFs"}
                         </button>
                     </div>
                 </form>

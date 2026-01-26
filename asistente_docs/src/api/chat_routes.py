@@ -48,6 +48,16 @@ async def rename_chat(chat_id: str, payload: Dict[str, Any]):
     return chat
 
 
+@router.post("/chats/{chat_id}/messages", response_model=dict)
+def add_message(chat_id: str, message: Dict[str, Any]):
+    """Add a message to a chat."""
+    try:
+        chat_manager.add_message(chat_id, message)
+        return {"status": "success"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to add message: {str(e)}")
+
+
 @router.delete("/chats/{chat_id}", response_model=dict)
 async def delete_chat(chat_id: str):
     """Delete a chat."""

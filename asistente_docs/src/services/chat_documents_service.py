@@ -4,9 +4,11 @@ Chat-scoped document service for session-isolated PDF QA.
 Handles upload, indexing, and querying of documents within chat sessions.
 """
 
+import asyncio
 import shutil
 import time
 import uuid
+import re
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 
@@ -102,6 +104,9 @@ class ChatDocumentsService:
         
         filename = file.filename
         
+        # Sanitize filename to prevent path traversal and invalid characters
+        filename = re.sub(r'[^a-zA-Z0-9\._-]', '_', filename)
+        
         # Generate document ID if not provided
         if not doc_id:
             doc_id = f"doc_{uuid.uuid4().hex[:16]}"
@@ -111,6 +116,9 @@ class ChatDocumentsService:
         pdf_path = session_pdf_dir / f"{doc_id}_{filename}"
         
         try:
+            # Ensure parent directories exist
+            pdf_path.parent.mkdir(parents=True, exist_ok=True)
+            
             # Write uploaded file to disk
             with open(pdf_path, "wb") as buffer:
                 shutil.copyfileobj(file.file, buffer)
@@ -347,13 +355,13 @@ class ChatDocumentsService:
             "message": "Indexing completed (placeholder)"
         }
 
-    async def index_folder(
+    async def upload_and_index_folder(
         self,
         chat_id: str,
         files: List[UploadFile],
     ) -> Dict[str, Any]:
         """
-        Index multiple PDFs for a chat session (folder upload).
+        Upload and index multiple PDFs for a chat session (folder upload).
         
         Args:
             chat_id: Chat session identifier
@@ -380,7 +388,10 @@ class ChatDocumentsService:
                     file=file
                 )
                 results["successful"] += 1
-                results["documents"].append(result["document_id"])
+                results["documents"].append({
+                    "id": result["document_id"],
+                    "filename": result["filename"]
+                })
             except Exception as e:
                 results["failed"] += 1
                 print(f"Failed to index {file.filename}: {e}")

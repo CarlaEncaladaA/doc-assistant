@@ -1,23 +1,20 @@
 // src/components/layout/Sidebar.jsx
-import { useEffect, useState } from "react";
 import {
     MessageSquarePlus,
-    Settings,
-    MessageCircle,
     RotateCcw,
-    Trash2,
+    Settings,
+    Trash2
 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function Sidebar({
-    onNewChat,
     onOpenSettings,
-    activeView = "chat",
-    activeChatId,
-    onSelectChat,
-    chatsVersion = 0,
 }) {
+    const navigate = useNavigate();
+    const { chatId } = useParams();
     const [chats, setChats] = useState([]);
     const [loadingChats, setLoadingChats] = useState(false);
     const [error, setError] = useState(null);
@@ -48,7 +45,36 @@ export default function Sidebar({
 
     useEffect(() => {
         loadChats();
-    }, [chatsVersion]);
+    }, []);
+
+    // ───────────────────────────────────────────────
+    // Crear nuevo chat con nombre
+    // ───────────────────────────────────────────────
+    const handleNewChat = async () => {
+        const chatName = window.prompt("Ingresa un nombre para el nuevo chat:", "Nuevo chat");
+        if (!chatName || !chatName.trim()) return;
+
+        try {
+            const res = await fetch(`${API_BASE}/chats`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title: chatName.trim() }),
+            });
+            if (!res.ok) throw new Error("Error creando chat");
+
+            const data = await res.json();
+            const newId = data.chat_id || data.id;
+
+            // Recargar lista de chats
+            await loadChats();
+
+            // Navegar al nuevo chat
+            navigate(`/${newId}`);
+        } catch (err) {
+            console.error("Error creando chat:", err);
+            alert("Error al crear el chat. Inténtalo de nuevo.");
+        }
+    };
 
     const formatDate = (iso) => {
         if (!iso) return "";
@@ -68,8 +94,7 @@ export default function Sidebar({
 
     const handleSelectChatClick = (chat) => {
         if (!chat?.id) return;
-        localStorage.setItem("chatId", chat.id);
-        onSelectChat && onSelectChat(chat.id);
+        navigate(`/${chat.id}`);
     };
 
     const handleRenameChat = async (chat) => {
@@ -95,15 +120,15 @@ export default function Sidebar({
         }
     };
 
-    const handleDeleteChat = async (chatId) => {
-        if (!chatId) return;
+    const handleDeleteChat = async (deletedChatId) => {
+        if (!deletedChatId) return;
         const ok = window.confirm(
         "¿Seguro que deseas eliminar este chat? Esta acción no se puede deshacer."
         );
         if (!ok) return;
 
         try {
-        const res = await fetch(`${API_BASE}/chats/${chatId}`, {
+        const res = await fetch(`${API_BASE}/chats/${deletedChatId}`, {
             method: "DELETE",
         });
         if (!res.ok) {
@@ -111,9 +136,9 @@ export default function Sidebar({
             return;
         }
 
-        if (activeChatId === chatId) {
-            localStorage.removeItem("chatId");
-            if (onSelectChat) onSelectChat(null);
+        // Si estamos viendo el chat eliminado, navegar a /new
+        if (chatId === deletedChatId) {
+            navigate("/new");
         }
 
         await loadChats();
@@ -124,7 +149,7 @@ export default function Sidebar({
 
     return (
         <aside
-            className="w-72 h-screen flex flex-col px-6 py-8 overflow-hidden"
+            className="flex flex-col h-screen px-6 py-8 overflow-hidden w-72"
             style={{
                 background: "var(--bg-sidebar)",
                 borderRight: "1px solid var(--border-soft)",
@@ -142,7 +167,7 @@ export default function Sidebar({
 
             {/* BOTÓN NUEVO CHAT */}
             <button
-                onClick={onNewChat}
+                onClick={handleNewChat}
                 className={`${btnBase} mb-3 hover:bg-[var(--bg-soft)] border border-[var(--border-soft)]`}
                 style={{
                 background: "var(--bg-elevated)",
@@ -155,10 +180,10 @@ export default function Sidebar({
             </button>
 
             {/* HISTORIAL DE CHATS */}
-            <div className="mt-4 flex-1 flex flex-col overflow-hidden">
+            <div className="flex flex-col flex-1 mt-4 overflow-hidden">
                 <div className="flex items-center justify-between mb-2">
                 <span
-                    className="text-xs font-semibold uppercase tracking-wide"
+                    className="text-xs font-semibold tracking-wide uppercase"
                     style={{ color: "var(--text-soft)" }}
                 >
                     Chats registrados
@@ -178,7 +203,7 @@ export default function Sidebar({
                 </div>
 
                 {/* SOLO ESTA PARTE TIENE SCROLL */}
-                <div className="flex-1 overflow-y-auto pr-1 space-y-1">
+                <div className="flex-1 pr-1 space-y-1 overflow-y-auto">
                 {loadingChats && (
                     <p className="text-xs" style={{ color: "var(--text-soft)" }}>
                     Cargando chats...
@@ -200,7 +225,7 @@ export default function Sidebar({
                 {!loadingChats &&
                     !error &&
                     chats.map((chat) => {
-                    const isActive = chat.id === activeChatId;
+                    const isActive = chat.id === chatId;
                     const displayDateIso =
                         chat.last_used_at || chat.updated_at || chat.created_at;
                     const dateLabel = formatDate(displayDateIso);

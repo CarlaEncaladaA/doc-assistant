@@ -9,7 +9,8 @@ Orquesta el acceso al repositorio de chats (Mongo)
 
 from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
-import re
+import shutil
+from pathlib import Path
 
 from .chat_repository_mongo import ChatRepositoryMongo
 
@@ -24,23 +25,6 @@ class ChatManager:
     def _now_iso_utc(self) -> str:
         return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
-    def _generate_untitled_title(self) -> str:
-        """
-        Genera:
-        "Chat sin título – 1", "Chat sin título – 2", etc.
-        """
-        base = "Chat sin título"
-        pattern = re.compile(rf"^{re.escape(base)}\s*[–-]\s*(\d+)$")
-
-        max_num = 0
-        for ch in self.list_chats():
-            title = (ch.get("title") or "").strip()
-            match = pattern.match(title)
-            if match:
-                max_num = max(max_num, int(match.group(1)))
-
-        return f"{base} – {max_num + 1}"
-
     # --------------------------------------------------
     # Chats
     # --------------------------------------------------
@@ -54,7 +38,28 @@ class ChatManager:
         return self.repo.list_chats()
 
     def delete_chat(self, chat_id: str) -> bool:
-        return self.repo.delete_chat(chat_id)
+        # Delete from MongoDB
+        deleted = self.repo.delete_chat(chat_id)
+        if not deleted:
+            return False
+        
+        # Delete vector store directory
+        try:
+            vector_dir = Path("data/vector_dbs/chats") / chat_id
+            if vector_dir.exists():
+                shutil.rmtree(vector_dir)
+        except Exception as e:
+            print(f"Warning: Failed to delete vector directory for {chat_id}: {e}")
+        
+        # Delete uploads directory
+        try:
+            upload_dir = Path("data/uploads/chats") / chat_id
+            if upload_dir.exists():
+                shutil.rmtree(upload_dir)
+        except Exception as e:
+            print(f"Warning: Failed to delete upload directory for {chat_id}: {e}")
+        
+        return True
 
     def rename_chat(self, chat_id: str, title: str) -> None:
         title = (title or "").strip()
@@ -65,6 +70,7 @@ class ChatManager:
     # Mensajes
     # --------------------------------------------------
     def add_message(self, chat_id: str, message: Dict[str, Any]) -> None:
+        print(f"ChatManager.add_message called for chat {chat_id}, type: {message.get('type')}")
         chat = self.get_chat(chat_id) or {}
         messages = chat.get("messages", [])
 
@@ -74,7 +80,9 @@ class ChatManager:
             "ts": message.get("ts") or self._now_iso_utc(),
         }
 
+        print(f"Saving message: {msg}")
         self.repo.add_message(chat_id, msg)
+        print("Message saved to repository")
 
         # Auto-renombrado: primer mensaje del usuario
         if msg["type"] != "user" or messages:
@@ -85,9 +93,14 @@ class ChatManager:
             return
 
         raw = (msg["text"] or "").strip().replace("\n", " ")
-        title = raw[:60] if raw else self._generate_untitled_title()
+        title = raw[:60] if raw else "Chat sin título"
 
         self.repo.update_chat_title(chat_id, title)
+
+    def update_last_message(self, chat_id: str, ai_text: str) -> None:
+        print(f"ChatManager.update_last_message called for chat {chat_id}")
+        self.repo.update_last_message(chat_id, ai_text)
+        print("Last message updated in repository")
 
     # --------------------------------------------------
     # Documentos asociados

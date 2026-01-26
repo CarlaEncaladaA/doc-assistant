@@ -15,6 +15,7 @@ from ..core import DocumentProcessor
 from ..core.config import settings
 from ..core.session import session_manager
 from ..core.vector_store import VectorStoreManager
+from ..core.chat_manager import ChatManager
 from ..models import DocumentInfo, UploadResponse
 from ..utils.llm import LocalAPILLM
 from ..models.schemas import QueryRequest, QueryResponse
@@ -30,13 +31,6 @@ chat_documents_service = ChatDocumentsService()
 # Estado en memoria por sesión (no rompe compatibilidad)
 DOC_STATUS: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
-
-def _resolve_session(request: Request, response: Response) -> str:
-    return session_manager.resolve(request, response)
-
-
-def _status_bucket(session_id: str) -> Dict[str, Dict[str, Any]]:
-    return DOC_STATUS.setdefault(session_id, {})
 
 
 @router.post("/chats/{chat_id}/documents/upload")
@@ -59,10 +53,52 @@ async def upload_chat_document(
             file=file
         )
 
+        # Save document upload message to chat
+        chat_manager = ChatManager()
+        chat_manager.add_message(chat_id, {
+            "type": "document",
+            "text": f"Documento '{file.filename}' subido y procesado exitosamente.",
+        })
+
         return result
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Upload failed: {str(e)}")
+
+
+@router.post("/chats/{chat_id}/documents/upload-folder")
+async def upload_chat_folder(
+    chat_id: str,
+    files: List[UploadFile] = File(...),
+):
+    """Upload and process multiple PDF documents for a specific chat."""
+    try:
+        if not files:
+            raise HTTPException(status_code=400, detail="No files provided")
+
+        # Validate all files are PDFs
+        for file in files:
+            if not file.filename.lower().endswith('.pdf'):
+                raise HTTPException(status_code=400, detail=f"Only PDF files are supported. Invalid file: {file.filename}")
+
+        # Upload and index the documents
+        result = await chat_documents_service.upload_and_index_folder(
+            chat_id=chat_id,
+            files=files
+        )
+
+        # Save folder upload message to chat
+        chat_manager = ChatManager()
+        file_names = [f.filename for f in files]
+        chat_manager.add_message(chat_id, {
+            "type": "document",
+            "text": f"Carpeta con {len(files)} documentos subida: {', '.join(file_names)}.",
+        })
+
+        return result
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Folder upload failed: {str(e)}")
 
 
 @router.post("/chats/{chat_id}/documents/index")
@@ -89,23 +125,46 @@ async def list_chat_documents(chat_id: str):
 def query_chat_documents(chat_id: str, request: QueryRequest):
     """Query documents for a specific chat."""
     try:
+        chat_manager = ChatManager()
+        
+        # Ensure chat exists, create if not
+        chat = chat_manager.get_chat(chat_id)
+        if not chat:
+            chat_manager.create_chat("Nuevo chat")
+        
+        # Save user message to chat
+        print(f"Saving user message to chat {chat_id}: {request.question[:50]}...")
+        chat_manager.add_message(chat_id, {
+            "type": "user",
+            "text": request.question,
+        })
+        print("User message saved successfully")
+
         result = chat_documents_service.query_chat_documents(
             chat_id=chat_id,
             question=request.question,
             doc_ids=request.doc_ids,
             k=request.k
         )
+
+        # Save AI response to chat
+        print(f"Updating last message in chat {chat_id} with AI response: {result['answer'][:50]}...")
+        chat_manager.update_last_message(chat_id, result["answer"])
+        print("Last message updated successfully")
+
         return result
     except Exception as e:
-        # Fallback to LLM-only response if document query fails
-        # try:
-        #     fallback_response = build_answer_without_llm(request.question, [])
-        #     return QueryResponse(
-        #         answer=fallback_response,
-        #         sources=[],
-        #         doc_count=0,
-        #         processing_time=0.0
-        #     )
+        print(f"Error in query_chat_documents: {str(e)}")
+        # Save error message to chat
+        try:
+            chat_manager = ChatManager()
+            chat_manager.add_message(chat_id, {
+                "type": "error",
+                "text": f"Error: {str(e)}",
+            })
+        except:
+            pass  # Don't fail if we can't save the error
+
         raise HTTPException(status_code=500, detail=f"Query failed: {str(e)}")
 
 

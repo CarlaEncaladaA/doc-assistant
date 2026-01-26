@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 // src/pages/Home.jsx
 import { useEffect, useRef, useState } from "react";
 import ChatMessage from "../components/chat/ChatMessage";
@@ -9,17 +10,15 @@ import DocumentsModal from "../components/documents/DocumentsModal";
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function Home({
-    chatKey,
-    selectedChatId,
+    chatId: initialChatId,
     onChatCreated,
     onChatUpdated,
-    newChatTitle, // título inicial opcional para el nuevo chat
     }) {
     const [messages, setMessages] = useState([]);
     const [isTyping, setIsTyping] = useState(false);
 
     const [chatId, setChatId] = useState(null);
-    const [isCreatingChat, setIsCreatingChat] = useState(true);
+    const [isCreatingChat, setIsCreatingChat] = useState(false);
 
     const [autoScroll] = useState(true);
 
@@ -42,37 +41,19 @@ export default function Home({
     }, [messages, autoScroll]);
 
     // ───────────────────────────────────────────────
-    // Cargar documentos asociados a un chat (por ids)
-    // ───────────────────────────────────────────────
-    const loadDocumentsForChat = async (documentIds = []) => {
-        try {
-        if (!Array.isArray(documentIds) || documentIds.length === 0) {
-            setChatDocuments([]);
-            return;
-        }
-
-        const docsRes = await fetch(`${API_BASE}/documents`);
-        if (!docsRes.ok) return;
-
-        const docs = await docsRes.json();
-
-        const idSet = new Set(documentIds);
-        const filtered = docs.filter((d) => documentIds.includes(d.id || d._id));
-        setChatDocuments(filtered);
-        } catch (err) {
-        console.error("Error cargando documentos del chat", err);
-        }
-    };
-
-    // ───────────────────────────────────────────────
     // Cargar un chat existente desde backend
     // ───────────────────────────────────────────────
     const loadExistingChat = async (id, seq) => {
         try {
         const res = await fetch(`${API_BASE}/chats/${id}`);
         if (!res.ok) {
-            console.error("No se pudo cargar el chat, creando uno nuevo");
-            await createNewChat(seq);
+            console.error("No se pudo cargar el chat:", res.status, res.statusText);
+            // Show error message to user
+            setMessages([{
+                type: "error",
+                text: `Error al cargar el chat (HTTP ${res.status}). Es posible que el chat no exista o haya un problema de conexión.`
+            }]);
+            setIsCreatingChat(false);
             return;
         }
 
@@ -83,7 +64,25 @@ export default function Home({
 
         setChatId(chat.id);
         setIsCreatingChat(false);
-        setMessages(chat.messages || []);
+
+        // Process messages to split user messages with ai_text into separate messages
+        const processedMessages = [];
+        (chat.messages || []).forEach(msg => {
+            processedMessages.push({ type: msg.type, text: msg.text });
+            if (msg.ai_text) {
+                processedMessages.push({ type: "ai", text: msg.ai_text });
+            }
+        });
+
+        setMessages(processedMessages);
+
+        // If this is a new chat with no messages, add a welcome message
+        if (!chat.messages || chat.messages.length === 0) {
+            setMessages([{
+                type: "ai",
+                text: "¡Hola! Soy tu asistente de documentos. Puedes preguntarme sobre cualquier documento que hayas subido o conectar una carpeta para analizar archivos. ¿En qué puedo ayudarte?"
+            }]);
+        }
 
         // ✅ CLAVE: cargar documentos desde el endpoint dedicado
         try {
@@ -100,75 +99,45 @@ export default function Home({
         }
         } catch (err) {
         console.error("Error al cargar chat existente", err);
-        await createNewChat(seq);
         }
     };
 
     // ───────────────────────────────────────────────
-    // Crear un nuevo chat (con título opcional)
+    // Crear un nuevo chat localmente (solo en frontend)
     // ───────────────────────────────────────────────
-    const createNewChat = async (seq) => {
-        try {
-        setIsCreatingChat(true);
-
-        // Enviar título si viene desde App (Nuevo chat con nombre)
-        const payload =
-            newChatTitle && newChatTitle.trim() ? { title: newChatTitle.trim() } : null;
-
-        const res = await fetch(`${API_BASE}/chats`, {
-            method: "POST",
-            headers: payload ? { "Content-Type": "application/json" } : undefined,
-            body: payload ? JSON.stringify(payload) : undefined,
-        });
-        if (!res.ok) throw new Error("Error creando chat");
-
-        const data = await res.json();
-        const newId = data.chat_id || data.id;
-
-        // ✅ si este create llegó tarde, ignorarlo
-        if (loadSeqRef.current !== seq) return;
-
+    const createNewChat = async () => {
+        const newId = crypto.randomUUID();
         setChatId(newId);
         setMessages([]);
-        setChatDocuments([]); // ✅ importante para que el modal no se quede con docs viejos
+        setChatDocuments([]);
         setIsCreatingChat(false);
 
         if (onChatCreated) onChatCreated(newId);
-        } catch (err) {
-        console.error(err);
-        }
+        
+        return newId;
     };
 
     // ───────────────────────────────────────────────
-    // Inicialización del chat (nuevo o existente)
+    // Inicialización del chat (cargar existente o esperar primer mensaje)
     // ───────────────────────────────────────────────
     useEffect(() => {
         const seq = ++loadSeqRef.current;
 
         setMessages([]);
         setChatId(null);
-        setIsCreatingChat(true);
+        setIsCreatingChat(false);
         setIsTyping(false);
-        setChatDocuments([]); // ✅ evita “fantasmas” al cambiar rápido
+        setChatDocuments([]);
 
         const init = async () => {
-        if (selectedChatId) {
-            await loadExistingChat(selectedChatId, seq);
-            return;
+        if (initialChatId) {
+            await loadExistingChat(initialChatId, seq);
         }
-
-        // ✅ si el usuario está creando un chat nuevo, créalo sí o sí
-        if (newChatTitle && newChatTitle.trim()) {
-            await createNewChat(seq);
-            return;
-        }
-
-        // Always create new chat on refresh
-        await createNewChat(seq);
+        // No crear chat automáticamente - solo cuando se envíe el primer mensaje
         };
 
         init();
-    }, [chatKey, selectedChatId, newChatTitle]);
+    }, [initialChatId]);
 
     // ───────────────────────────────────────────────
     // Manejo de mensajes en memoria
@@ -181,77 +150,54 @@ export default function Home({
     // Manejo de preguntas de usuario / respuestas IA
     // ───────────────────────────────────────────────
     const handleUserQuestion = async (payload) => {
-        if (!chatId) return;
+        // Si no hay chatId, crear uno primero
+        let currentChatId = chatId;
+        if (!currentChatId) {
+            currentChatId = await createNewChat();
+            if (!currentChatId) return;
+        }
 
         // Nuevo flujo -> payload es un objeto { type, text }
-        if (payload && typeof payload === "object" && "type" in payload) {
+        if (!payload || typeof payload !== "object" || !("type" in payload)) return;
+
         const { type, text } = payload;
+        const isFirstInteraction = messages.length === 0;
 
-        // mensaje del usuario
-        if (type === "user") {
-            const isFirstUserMessage = messages.length === 0;
-            addMessage("user", text);
-            setIsTyping(true);
+        switch (type) {
+            case "user":
+                addMessage("user", text);
+                setIsTyping(true);
+                if (isFirstInteraction && onChatUpdated) onChatUpdated();
+                break;
 
-            // avisar al sidebar para que refresque el título cuando el backend lo genere
-            if (isFirstUserMessage && onChatUpdated) {
-            onChatUpdated();
-            }
-            return;
-        }
+            case "document":
+                addMessage("document", text);
+                if (isFirstInteraction && onChatUpdated) onChatUpdated();
+                break;
 
-        // subida de documento (se muestra en chat y vuelve visible el chat en historial)
-        if (type === "document") {
-            const isFirstInteraction = messages.length === 0;
-            addMessage("document", text);
-            if (isFirstInteraction && onChatUpdated) {
-                onChatUpdated();
-            }
-            return;
-        }
+            case "ai":
+                setMessages((prev) => {
+                    const last = prev[prev.length - 1];
+                    const nextText = text || "Sin respuesta";
+                    if (last && last.type === "ai") {
+                        return [...prev.slice(0, -1), { ...last, text: nextText }];
+                    }
+                    return [...prev, { type: "ai", text: nextText }];
+                });
+                if (!payload.streaming) setIsTyping(false);
+                break;
 
-        // respuesta de la IA
-        if (type === "ai") {
-            // ✅ Evita duplicar la respuesta final cuando se usa streaming.
-            // En streaming: vamos actualizando el último mensaje AI.
-            // En el "done": reemplazamos el último AI (si existe) en vez de agregar uno nuevo.
-            setMessages((prev) => {
-                const last = prev[prev.length - 1];
-                const nextText = text || "Sin respuesta";
+            case "error":
+            case "system":
+                addMessage(type === "system" ? "ai" : type, text);
+                setIsTyping(false);
+                if (isFirstInteraction && onChatUpdated) onChatUpdated();
+                break;
 
-                // Si ya existe un mensaje AI al final, lo actualizamos.
-                if (last && last.type === "ai") {
-                    const next = [...prev];
-                    next[next.length - 1] = { ...last, text: nextText };
-                    return next;
-                }
-
-                // Si no existe AI todavía (primer chunk), lo agregamos.
-                return [...prev, { type: "ai", text: nextText }];
-            });
-
-            // cuando llega el final (streaming=false) apagamos typing
-            if (!payload.streaming) setIsTyping(false);
-            return;
-        }
-
-        // mensajes de error / sistema / documento
-        if (type === "error" || type === "document" || type === "system") {
-            const isFirstInteraction = messages.length === 0;
-            // los de sistema se muestran como si fueran de la IA
-            const mappedType = type === "system" ? "ai" : type;
-            addMessage(mappedType, text);
-            setIsTyping(false);
-            if (isFirstInteraction && onChatUpdated) {
-                onChatUpdated();
-            }
-            return;
-        }
-
-        // cualquier otro tipo raro: al menos lo mostramos
-        addMessage(payload.type || "system", text ?? "");
-        setIsTyping(false);
-        return;
+            default:
+                addMessage(payload.type || "system", text ?? "");
+                setIsTyping(false);
+                break;
         }
     };
 
@@ -313,7 +259,7 @@ export default function Home({
                 <QueryBox
                     onSend={handleUserQuestion}
                     chatId={chatId}
-                    disabled={isCreatingChat || !chatId}
+                    disabled={isCreatingChat}
                     onDocumentsUpdated={refreshDocuments}
                     docIds={chatDocuments.map(d => d.id)}
                 />
