@@ -1,46 +1,59 @@
-# Asistente de Documentos
+# 🚀 Local-First RAG Document Assistant (2026 Edition)
 
-Una aplicación completa para realizar consultas inteligentes en documentos PDF usando inteligencia artificial **100% gratuita**.
+A production-ready application for intelligent PDF querying using **100% local AI** - following 2026 best practices for privacy-first RAG systems.
 
 ## 🎯 Características
 
-- ✅ **100% Gratuito** - Usa DeepSeek R1 y HuggingFace embeddings
-- 🚀 **Súper Rápido** - Caché inteligente y persistencia de embeddings
-- 📚 **Multi-documento** - Carga y consulta múltiples PDFs simultáneamente
-- 🔒 **Privado** - Todo se procesa localmente
-- 🌐 **API REST** - Fácil integración con cualquier aplicación
-- 📱 **Interfaz Web** - Cliente web incluido para uso inmediato
+- ✅ **100% Local & Private** - No cloud APIs, no data leakage
+- 🚀 **Modern Stack** - LangChain + Ollama + FAISS + React
+- 📚 **Multi-documento** - Query multiple PDFs simultaneously
+- 🔒 **Offline-Capable** - Works without internet after setup
+- 💰 **Completamente Gratuito** - Zero API costs
+- 📱 **Full-Stack** - FastAPI backend + React frontend
+- 💾 **Persistent** - FAISS indices saved to disk
+
+## 🏗️ Tech Stack (2026 Pattern)
+
+| Component | Technology | Purpose |
+|-----------|------------|---------|
+| **LLM** | Ollama (Llama 3, Gemma, DeepSeek-R1) | Local reasoning engine |
+| **Embeddings** | HuggingFaceEmbeddings (all-MiniLM-L6-v2) | Local text-to-vector conversion |
+| **Vector DB** | FAISS (CPU) | Local similarity search |
+| **Orchestration** | LangChain | RAG pipeline management |
+| **PDF Parser** | PyPDFLoader | Document extraction |
+| **Backend** | FastAPI | REST API server |
+| **Frontend** | React + Vite | User interface |
 
 ## 📁 Estructura del Proyecto
 
 ```
 asistente_docs/
-├── src/                          # Código fuente principal
-│   ├── api/                      # FastAPI application
-│   │   ├── app.py               # Configuración de la app
-│   │   └── routes.py            # Endpoints de la API
-│   ├── core/                    # Lógica de negocio central
-│   │   ├── config.py            # Configuración global
-│   │   ├── document_processor.py # Procesamiento de PDFs
-│   │   └── vector_store.py      # Gestión de vectores
-│   └── models/                  # Modelos y schemas
-│       ├── llm.py              # Modelo LLM personalizado
-│       └── schemas.py          # Schemas Pydantic
-├── frontend/                    # Interfaz web
-│   ├── web_client.html         # Cliente web principal
-│   └── web_server.py           # Servidor web simple
-├── scripts/                     # Scripts utilitarios
-│   └── start_all.py            # Iniciador automático
-├── docs/                       # Documentación
-├── data/                       # Datos generados (ignorado en Git)
-│   ├── uploads/                # PDFs subidos
-│   ├── vector_dbs/             # Bases de datos vectoriales
-│   └── cache/                  # Cache de metadatos
-├── main.py                     # Punto de entrada principal
-└── requirements.txt            # Dependencias
+├── src/                          # Backend source code
+│   ├── api/                      # FastAPI routes
+│   │   ├── app.py               # App initialization
+│   │   └── routes.py            # RetrievalQA endpoints
+│   ├── core/                    # Core RAG logic
+│   │   ├── document_processor.py # PyPDF + chunking
+│   │   └── vector_store.py      # HuggingFace + FAISS
+│   └── models/                  # LLM integration
+│       └── llm.py              # Ollama via LangChain
+├── frontend-react/              # React UI
+│   └── src/
+│       ├── pages/              # Home, Settings, Workspace
+│       └── components/         # Chat, Upload, Documents
+├── scripts/
+│   └── demo_local_rag.py       # Standalone RAG demo
+├── docs/
+│   ├── LOCAL_RAG_ARCHITECTURE.md  # Architecture deep-dive
+│   └── QUICKSTART_2026.md         # Quick start guide
+├── data/                       # Generated data (gitignored)
+│   ├── uploads/                # Original PDFs
+│   └── vector_dbs/             # FAISS indices
+├── main.py                     # Backend entry point
+└── requirements.txt            # Python dependencies
 ```
 
-## 🚀 Inicio Rápido
+## 🚀 Quick Start
 
 ### 1. Instalar dependencias
 

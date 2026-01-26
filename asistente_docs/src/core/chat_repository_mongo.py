@@ -1,7 +1,6 @@
 # src/core/chat_repository_mongo.py
 """
 Repositorio de chats en MongoDB.
-Se usa cuando settings.CHAT_STORAGE == "mongo".
 """
 
 from __future__ import annotations
@@ -13,10 +12,9 @@ import uuid
 from pymongo import MongoClient, ASCENDING, DESCENDING
 
 from .config import settings
-from .chat_repository import ChatRepository
 
 
-class ChatRepositoryMongo(ChatRepository):
+class ChatRepositoryMongo:
     """
     Implementación del repositorio de chats usando MongoDB.
 

@@ -3,18 +3,15 @@ import { useEffect, useState, useRef } from "react";
 import PDFWorkspaceTabs from "../components/documents/PDFWorkspaceTabs";
 import WorkspaceQueryBox from "../components/documents/WorkspaceQueryBox";
 import ModalPDF from "../components/documents/ModalPDF";
+import { useApi } from "../hooks/useApi";
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:5000";
+
 const MAX_TABS = 15;
 const MAX_UPLOAD_WORKSPACE = 10; // límite de PDFs por subida
 
 export default function Workspace() {
-    const [documents, setDocuments] = useState([]);
-    const [activeDocs, setActiveDocs] = useState([]);
-    const [activeId, setActiveId] = useState(null);
-
-    const [workspaces, setWorkspaces] = useState([]);
-    const [currentWorkspace, setCurrentWorkspace] = useState(null);
+    const { listAllDocuments, listWorkspaces: apiListWorkspaces, createWorkspace: apiCreateWorkspace, getWorkspace: apiGetWorkspace, updateWorkspace: apiUpdateWorkspace, uploadFile } = useApi();
 
     const [workspaceTitle, setWorkspaceTitle] = useState("");
     const [toasts, setToasts] = useState([]);
@@ -22,6 +19,12 @@ export default function Workspace() {
     const [showUploadModal, setShowUploadModal] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
     const [uploadError, setUploadError] = useState("");
+
+    const [documents, setDocuments] = useState([]);
+    const [workspaces, setWorkspaces] = useState([]);
+    const [currentWorkspace, setCurrentWorkspace] = useState(null);
+    const [activeDocs, setActiveDocs] = useState([]);
+    const [activeId, setActiveId] = useState(null);
 
     const eventsRef = useRef(null);
 
@@ -39,8 +42,7 @@ export default function Workspace() {
     // ───────────────────────────────────────────────
     const loadDocs = async () => {
         try {
-            const res = await fetch(`${API_BASE}/documents`);
-            const data = await res.json();
+            const data = await listAllDocuments();
             setDocuments(data || []);
         } catch (e) {
             console.error(e);
@@ -49,8 +51,7 @@ export default function Workspace() {
 
     const loadWorkspaces = async () => {
         try {
-            const res = await fetch(`${API_BASE}/workspaces`);
-            const data = await res.json();
+            const data = await apiListWorkspaces();
             setWorkspaces(data || []);
         } catch (e) {
             console.error(e);
@@ -60,21 +61,16 @@ export default function Workspace() {
     // ───────────────────────────────────────────────
     // Crear nuevo Workspace
     // ───────────────────────────────────────────────
-    const createWorkspace = async () => {
+    const handleCreateWorkspace = async () => {
         try {
-            const res = await fetch(`${API_BASE}/workspaces`, { method: "POST" });
-            const ws = await res.json();
+            const ws = await apiCreateWorkspace({});
 
             const autoName = `Workspace ${workspaces.length + 1}`;
 
             setCurrentWorkspace(ws);
             setWorkspaceTitle(autoName);
 
-            await fetch(`${API_BASE}/workspaces/${ws.id}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ title: autoName }),
-            });
+            await apiUpdateWorkspace(ws.id, { title: autoName });
 
             setActiveDocs([]);
             setActiveId(null);
@@ -101,11 +97,7 @@ export default function Workspace() {
             active_tab: activeId,
         };
 
-        await fetch(`${API_BASE}/workspaces/${currentWorkspace.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(patch),
-        });
+        await apiUpdateWorkspace(currentWorkspace.id, patch);
 
         loadWorkspaces();
     };
@@ -115,8 +107,7 @@ export default function Workspace() {
     // ───────────────────────────────────────────────
     const openWorkspace = async (ws) => {
         try {
-            const res = await fetch(`${API_BASE}/workspaces/${ws.id}`);
-            const full = await res.json();
+            const full = await apiGetWorkspace(ws.id);
 
             const tabs = (full.tabs || [])
                 .map((t) => documents.find((d) => d.id === t.doc_id))
@@ -226,21 +217,10 @@ export default function Workspace() {
                 const formData = new FormData();
                 formData.append("file", file);
 
-                const res = await fetch(`${API_BASE}/upload`, {
-                    method: "POST",
-                    body: formData,
-                });
-
-                if (!res.ok) {
-                    console.error("Error al subir PDF", await res.text());
-                    pushToast(`Error al subir ${file.name}`);
-                    continue;
-                }
-
-                const data = await res.json();
+                const data = await uploadFile(file);
                 uploadedDocs.push({
-                    id: data.document_id,
-                    filename: data.filename,
+                    id: data.document_id || data.id,
+                    filename: data.filename || file.name,
                 });
             }
 
@@ -280,14 +260,14 @@ export default function Workspace() {
     return (
         <div className="w-full h-full flex bg-[var(--bg-main)] overflow-hidden">
             {/* LEFT */}
-            <div className="flex-1 flex flex-col p-4 gap-3 overflow-hidden">
+            <div className="flex flex-col flex-1 gap-3 p-4 overflow-hidden">
 
                 {/* HEADER */}
                 <div className="flex items-center gap-2">
                     {/* New Workspace */}
                     <button
-                        onClick={createWorkspace}
-                        className="px-3 py-2 rounded-xl text-sm font-medium shadow-sm"
+                        onClick={handleCreateWorkspace}
+                        className="px-3 py-2 text-sm font-medium shadow-sm rounded-xl"
                         style={{
                             background: "var(--bg-soft)",
                             border: "1px solid var(--border-soft)",
@@ -299,7 +279,7 @@ export default function Workspace() {
 
                     {/* SELECT WORKSPACE */}
                     <select
-                        className="px-3 py-2 rounded-xl text-sm outline-none"
+                        className="px-3 py-2 text-sm outline-none rounded-xl"
                         style={{
                             background: "var(--bg-soft)",
                             border: "1px solid var(--border-soft)",
@@ -326,7 +306,7 @@ export default function Workspace() {
                     <button
                         onClick={handleAddPdfsClick}
                         disabled={!currentWorkspace?.id}
-                        className="px-3 py-2 rounded-xl text-sm font-medium shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="px-3 py-2 text-sm font-medium shadow-sm rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
                         style={{
                             background: "var(--bg-soft)",
                             border: "1px solid var(--border-soft)",
@@ -343,7 +323,7 @@ export default function Workspace() {
                                 saveWorkspace();
                                 pushToast("💾 Workspace guardado");
                             }}
-                            className="px-3 py-2 rounded-xl text-sm font-medium"
+                            className="px-3 py-2 text-sm font-medium rounded-xl"
                             style={{
                                 background: "var(--bg-soft)",
                                 border: "1px solid var(--border-soft)",
@@ -356,9 +336,8 @@ export default function Workspace() {
                 </div>
 
                 {/* TITLE + DATE */}
-                {currentWorkspace && (
                     <div
-                        className="px-3 py-2 rounded-xl shadow-sm flex flex-col gap-1"
+                        className="flex flex-col gap-1 px-3 py-2 shadow-sm rounded-xl"
                         style={{
                             background: "var(--bg-soft)",
                             border: "1px solid var(--border-soft)",
@@ -370,7 +349,7 @@ export default function Workspace() {
                             value={workspaceTitle}
                             onChange={(e) => setWorkspaceTitle(e.target.value)}
                             placeholder="Título del workspace..."
-                            className="w-full bg-transparent outline-none text-base"
+                            className="w-full text-base bg-transparent outline-none"
                         />
 
                         <div
@@ -391,7 +370,6 @@ export default function Workspace() {
                             )}
                         </div>
                     </div>
-                )}
 
                 {/* TABS + PDF VIEWER */}
                 <div className="flex-1 min-h-0 card-soft">
@@ -415,11 +393,11 @@ export default function Workspace() {
             </div>
 
             {/* TOASTS */}
-            <div className="fixed bottom-4 right-4 flex flex-col gap-2 z-50">
+            <div className="fixed z-50 flex flex-col gap-2 bottom-4 right-4">
                 {toasts.map((t) => (
                     <div
                         key={t.id}
-                        className="px-3 py-2 rounded-lg text-sm shadow"
+                        className="px-3 py-2 text-sm rounded-lg shadow"
                         style={{
                             background: "var(--toast-bg)",
                             color: "var(--toast-text)",
@@ -432,15 +410,15 @@ export default function Workspace() {
 
             {/* MODAL PDFs WORKSPACE */}
             <ModalPDF open={showUploadModal} onClose={() => setShowUploadModal(false)}>
-                <h2 className="text-base font-semibold mb-2">
+                <h2 className="mb-2 text-base font-semibold">
                     Agregar PDFs al Workspace
                 </h2>
-                <p className="text-xs mb-3" style={{ color: "var(--text-soft)" }}>
+                <p className="mb-3 text-xs" style={{ color: "var(--text-soft)" }}>
                     Selecciona hasta {MAX_UPLOAD_WORKSPACE} archivos PDF para este workspace.
                 </p>
 
                 <label
-                    className="w-full border border-dashed rounded-xl p-6 text-center cursor-pointer text-sm mb-2"
+                    className="w-full p-6 mb-2 text-sm text-center border border-dashed cursor-pointer rounded-xl"
                     style={{
                         borderColor: "var(--border-soft)",
                         background: "var(--bg-main)",
@@ -459,7 +437,7 @@ export default function Workspace() {
                 </label>
 
                 {uploadError && (
-                    <div className="text-xs mb-2" style={{ color: "var(--danger)" }}>
+                    <div className="mb-2 text-xs" style={{ color: "var(--danger)" }}>
                         {uploadError}
                     </div>
                 )}
@@ -467,7 +445,7 @@ export default function Workspace() {
                 <div className="flex justify-end gap-2 mt-2">
                     <button
                         onClick={() => setShowUploadModal(false)}
-                        className="px-3 py-1 rounded-lg text-sm"
+                        className="px-3 py-1 text-sm rounded-lg"
                         disabled={isUploading}
                         style={{
                             background: "var(--bg-main)",

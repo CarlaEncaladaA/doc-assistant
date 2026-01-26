@@ -5,143 +5,102 @@ import { X, FolderOpen, AlertCircle, CheckCircle2, Loader2 } from "lucide-react"
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnected }) {
-    const [files, setFiles] = useState([]);
+    const [relativeFolder, setRelativeFolder] = useState("");
+    const [collection, setCollection] = useState("");
+    const [recursive, setRecursive] = useState(true);
+    const [reindex, setReindex] = useState(false);
     const [status, setStatus] = useState(null); // { type: "success" | "error" | "info", text: string }
     const [loading, setLoading] = useState(false);
-    const [progressText, setProgressText] = useState(null); // texto de SSE
+    const [documentsList, setDocumentsList] = useState([]); // Para mostrar resultados
 
     useEffect(() => {
         if (!isOpen) {
-            setFiles([]);
+            setRelativeFolder("");
+            setCollection("");
+            setRecursive(true);
+            setReindex(false);
             setStatus(null);
             setLoading(false);
-            setProgressText(null);
+            setDocumentsList([]);
         }
     }, [isOpen]);
 
-    // Escuchar eventos SSE de progreso de carpeta mientras esté cargando
-    useEffect(() => {
-        if (!loading || !chatId) return;
-
-        const es = new EventSource(`${API_BASE}/events/workspace`);
-
-        es.onmessage = (ev) => {
-            try {
-                const data = JSON.parse(ev.data);
-
-                if (!data || data.chat_id !== chatId) return;
-
-                if (data.type === "folder_start") {
-                    setProgressText(
-                        `Iniciando indexación de carpeta (${data.total} PDF${data.total === 1 ? "" : "s"}).`
-                    );
-                } else if (data.type === "folder_progress") {
-                    const total = data.total || "?";
-                    const processed = data.processed || 0;
-                    const ok = data.ok || 0;
-                    const filename = data.filename || "";
-
-                    setProgressText(
-                        `Procesando ${processed}/${total} PDF(s). Correctos: ${ok}. Último archivo: ${filename}`
-                    );
-                } else if (data.type === "folder_error") {
-                    setStatus({
-                        type: "error",
-                        text:
-                            data.detail ||
-                            "Ocurrió un problema al procesar la carpeta. Revisa los archivos y vuelve a intentarlo.",
-                    });
-                    setProgressText(null);
-                } else if (data.type === "folder_done") {
-                    const total = data.total || "?";
-                    const ok = data.files_processed || 0;
-                    setProgressText(
-                        `Indexación completada: ${ok}/${total} PDF(s) listos para consulta.`
-                    );
-                }
-            } catch {
-                // ignorar parseos fallidos
-            }
-        };
-
-        es.onerror = () => {
-            // Si hay error con SSE, no rompemos la UI
-            es.close();
-        };
-
-        return () => {
-            es.close();
-        };
-    }, [loading, chatId]);
-
     if (!isOpen) return null;
-
-    const handleFileChange = (e) => {
-        const selected = Array.from(e.target.files || []).filter((f) =>
-            f.name.toLowerCase().endsWith(".pdf")
-        );
-        setFiles(selected);
-        setStatus(
-            selected.length
-                ? {
-                    type: "info",
-                    text: `Has seleccionado ${selected.length} PDF${
-                        selected.length === 1 ? "" : "s"
-                    }. Recuerda que el límite recomendado es de hasta 1000 documentos.`,
-                }
-                : null
-        );
-        setProgressText(null);
-    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!chatId || files.length === 0) return;
+        if (!chatId || !relativeFolder.trim()) {
+            setStatus({
+                type: "error",
+                text: "Debes especificar una ruta de carpeta relativa dentro de PDF_ROOT_DIR.",
+            });
+            return;
+        }
 
         setLoading(true);
+        setDocumentsList([]);
         setStatus({
             type: "info",
-            text: "Enviando carpeta y preparando el índice. Este proceso puede tardar unos minutos si hay muchos PDFs.",
+            text: "Conectando carpeta y indexando PDFs. Este proceso puede tardar unos minutos si hay muchos documentos.",
         });
-        setProgressText(null);
 
-        const formData = new FormData();
-        files.forEach((file) => formData.append("files", file));
+        const requestBody = {
+            chat_id: chatId,
+            relative_folder: relativeFolder.trim(),
+            collection: collection.trim() || null,
+            recursive: recursive,
+            reindex: reindex,
+        };
 
         try {
-            const res = await fetch(`${API_BASE}/chats/${chatId}/connect-folder`, {
+            const res = await fetch(`${API_BASE}/documents/connect-folder`, {
                 method: "POST",
-                body: formData,
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify(requestBody),
             });
 
             const data = await res.json();
 
-            if (res.ok && data.status === "ok") {
+            if (res.ok) {
+                // Éxito total o parcial
+                const totalProcessed = data.added + data.associated_existing;
+                const errorCount = data.errors ? data.errors.length : 0;
+
                 setStatus({
                     type: "success",
                     text:
-                        data.detail ||
-                        `Carpeta conectada correctamente. Se indexaron ${data.files_processed ?? files.length} PDF(s).`,
+                        totalProcessed > 0
+                            ? `Carpeta conectada. ${data.added} PDF(s) nuevos indexados, ${data.associated_existing} asociados. ${errorCount} error(es).`
+                            : `No se agregaron nuevos documentos. ${data.associated_existing} documentos asociados al chat.`,
                 });
+
+                if (data.documents && data.documents.length > 0) {
+                    setDocumentsList(data.documents);
+                }
+
                 if (onConnected) {
                     onConnected(data);
                 }
+
+                // Limpiar formulario después de 2 segundos
+                setTimeout(() => {
+                    setRelativeFolder("");
+                    setCollection("");
+                }, 2000);
             } else {
+                // Error
                 setStatus({
                     type: "error",
-                    text:
-                        data.detail ||
-                        data.error ||
-                        "No se pudo conectar la carpeta. Verifica la cantidad de PDFs o intenta nuevamente.",
+                    text: data.detail || "No se pudo conectar la carpeta.",
                 });
-                setProgressText(null);
             }
         } catch (err) {
             setStatus({
                 type: "error",
-                text: "Error de red al conectar la carpeta. Verifica tu conexión o el servidor.",
+                text: `Error de conexión: ${err.message}`,
             });
-            setProgressText(null);
         } finally {
             setLoading(false);
         }
