@@ -27,10 +27,11 @@ class Settings:
     # ====== REMOTE / LOCAL LLM API ======
     LLM_ENABLED: bool = os.getenv("LLM_ENABLED", "1") == "1"
     LOCAL_API_URL: str = os.getenv("LOCAL_API_URL", "http://localhost:11434/api/generate")
-    LLM_CONNECT_TIMEOUT: float = float(os.getenv("LLM_CONNECT_TIMEOUT", "2.0"))
+    LLM_CONNECT_TIMEOUT: float = float(os.getenv("LLM_CONNECT_TIMEOUT", "160"))
     LLM_TIMEOUT: float = float(os.getenv("LLM_TIMEOUT", "60.0"))
 
-    DEFAULT_MODEL: str = os.getenv("DEFAULT_MODEL", "gemma3:12b")  # opcional
+    #DEFAULT_MODEL: str = os.getenv("DEFAULT_MODEL", "gemma3:12b")  # opcional
+    DEFAULT_MODEL: str = os.getenv("DEFAULT_MODEL", "qwen2.5-coder:1.5b") 
 
     # ====== SERVER ======
     API_HOST: str = "localhost"
