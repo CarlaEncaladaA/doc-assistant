@@ -94,7 +94,7 @@ export default function QueryBox({
       setPendingDocs((prev) => Math.max(0, prev - 1));
       onSend({
         type: "ai",
-        text: `✅ Documento "${file.name}" completamente indexado: PDF → Texto → ${data.chunks_created || "N"} Chunks → Embeddings → Base de Datos Vectorial (FAISS). Ya puedes hacer preguntas sobre este documento.`,
+        text: `Documento “${file.name}” listo.\n\nIndexación: PDF → Texto → ${data.chunks_created ?? "N"} chunks → Embeddings → FAISS`,
       });
     } catch (err) {
       setPendingDocs((prev) => Math.max(0, prev - 1)); // Decrement on error
@@ -147,31 +147,41 @@ export default function QueryBox({
 
           {/* MENÚ */}
           {showMenu && (
-            <div
-              className="absolute left-0 z-50 w-56 p-2 shadow-xl bottom-12 rounded-xl"
-              style={{
-                background: "var(--bg-soft)",
-                border: "1px solid var(--border-soft)",
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setShowUpload(true)}
-                className="flex items-center w-full gap-2 px-3 py-2 text-sm transition rounded-lg hover:opacity-80"
-              >
-                <FileText size={16} />
-                Cargar PDF
-              </button>
+            <>
+              {/* Backdrop (click afuera cierra) */}
+              <div
+                className="fixed inset-0 z-40"
+                onClick={() => setShowMenu(false)}
+              />
 
-              <button
-                type="button"
-                onClick={connectFolder}
-                className="flex items-center w-full gap-2 px-3 py-2 text-sm transition rounded-lg hover:opacity-80"
+              {/* Menú */}
+              <div
+                className="absolute left-0 bottom-12 z-50 w-56 p-2 shadow-xl rounded-xl"
+                style={{
+                  background: "var(--bg-soft)",
+                  border: "1px solid var(--border-soft)",
+                }}
+                onClick={(e) => e.stopPropagation()}
               >
-                <FolderOpen size={16} />
-                Conectar carpeta
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => { setShowUpload(true); setShowMenu(false); }}
+                  className="flex items-center w-full gap-2 px-3 py-2 text-sm transition rounded-lg hover:opacity-80"
+                >
+                  <FileText size={16} />
+                  Cargar PDF
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { connectFolder(); setShowMenu(false); }}
+                  className="flex items-center w-full gap-2 px-3 py-2 text-sm transition rounded-lg hover:opacity-80"
+                >
+                  <FolderOpen size={16} />
+                  Conectar carpeta
+                </button>
+              </div>
+            </>
           )}
         </div>
 
@@ -209,8 +219,8 @@ export default function QueryBox({
 
       {/* MODAL PDF */}
       <ModalPDF open={showUpload} onClose={() => setShowUpload(false)}>
-        <h2 className="flex items-center gap-2 mb-4 text-xl font-semibold">
-          Cargar PDF
+        <h2 className="flex items-center justify-center gap-2 mb-4 text-xl font-semibold text-center">
+          PDF
         </h2>
         <UploadDocument onUploaded={uploadPDF} />
 

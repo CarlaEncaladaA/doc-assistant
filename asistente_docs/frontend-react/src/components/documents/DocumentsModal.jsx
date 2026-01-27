@@ -50,30 +50,21 @@ function formatBytes(bytes) {
             }}
         >
             {/* HEADER */}
-            <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border-soft)]">
-            <div>
-                <h2
-                className="text-base font-semibold"
-                style={{ color: "var(--text-main)" }}
-                >
-                Documentos del chat
-                </h2>
-                <p
-                className="text-xs mt-0.5"
-                style={{ color: "var(--text-soft)" }}
-                >
-                PDFs asociados al chat actual. Estos documentos se usan como
-                contexto para las respuestas.
-                </p>
-            </div>
-
-            <button
-                onClick={onClose}
-                className="p-1.5 rounded-full hover:bg-[var(--bg-soft)] transition"
-                aria-label="Cerrar"
-            >
-                <X size={16} style={{ color: "var(--text-soft)" }} />
-            </button>
+            <div className="flex items-center justify-center px-5 py-3 border-b border-[var(--border-soft)]">
+                <div className="text-center">
+                    <h2
+                    className="text-base font-semibold"
+                    style={{ color: "var(--text-main)" }}
+                    >
+                    Documentos del chat
+                    </h2>
+                    <p
+                    className="text-xs mt-0.5"
+                    style={{ color: "var(--text-soft)" }}
+                    >
+                    PDFs de este chat, usados como contexto para las respuestas.
+                    </p>
+                </div>
             </div>
 
             {/* CONTENIDO */}
@@ -157,17 +148,6 @@ function formatBytes(bytes) {
                             </div>
                             )}
 
-                            {chunks !== null && chunks !== undefined && (
-                            <div
-                                style={{ color: "var(--text-soft)" }}
-                            >
-                                Chunks:{" "}
-                                <span className="font-medium">
-                                {chunks}
-                                </span>
-                            </div>
-                            )}
-
                             {createdAt && (
                             <div
                                 style={{ color: "var(--text-soft)" }}
@@ -192,21 +172,6 @@ function formatBytes(bytes) {
                                 title="Abrir documento"
                             >
                                 <ExternalLink size={14} />
-                            </button>
-                            <button
-                                onClick={() => {
-                                    const link = document.createElement('a');
-                                    link.href = `${API_BASE}/files/${id}?download=true`;
-                                    link.click();
-                                }}
-                                className="px-2 py-1 text-xs rounded border hover:bg-[var(--bg-soft)] transition"
-                                style={{
-                                    borderColor: "var(--border-soft)",
-                                    color: "var(--text-main)",
-                                }}
-                                title="Descargar documento"
-                            >
-                                <Download size={14} />
                             </button>
                         </div>
                     </div>

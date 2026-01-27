@@ -77,12 +77,12 @@ export default function Home({
         setMessages(processedMessages);
 
         // If this is a new chat with no messages, add a welcome message
-        if (!chat.messages || chat.messages.length === 0) {
+        /*if (!chat.messages || chat.messages.length === 0) {
             setMessages([{
                 type: "ai",
-                text: "¡Hola! Soy tu asistente de documentos. Puedes preguntarme sobre cualquier documento que hayas subido o conectar una carpeta para analizar archivos. ¿En qué puedo ayudarte?"
+                text: "¡Hola! Pregunta sobre tus PDFs o conecta una carpeta para analizarlos."
             }]);
-        }
+        }*/
 
         // ✅ CLAVE: cargar documentos desde el endpoint dedicado
         try {
@@ -227,7 +227,7 @@ export default function Home({
             <header className="px-6 pt-6 pb-4 border-b border-[var(--border-soft)] flex items-center justify-between">
                 <div>
                     <p className="text-sm" style={{ color: "var(--text-soft)" }}>
-                        Chats con PDFs y consultas inteligentes basadas en RAG.
+                        Chat · Gemma 3 (4B)
                     </p>
                 </div>
 
@@ -235,11 +235,11 @@ export default function Home({
                     onClick={() => setShowDocsModal(true)}
                     className="text-sm px-3 py-1.5 rounded-lg border"
                     style={{
-                        borderColor: "var(--border-soft)",
-                        color: "var(--text-soft)",
+                        borderColor: "color-mix(in srgb, var(--border-soft) 70%, #000 30%)",
+                        color: "color-mix(in srgb, var(--text-soft) 70%, #000 30%)",
                     }}
                 >
-                    Ver documentos del chat
+                    Documentos
                 </button>
             </header>
 

@@ -10,6 +10,7 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
     const [loading, setLoading] = useState(false);
     const [_, setDocumentsList] = useState([]); // Para mostrar resultados
     const [progressText, setProgressText] = useState("");
+    const [hasSubmitted, setHasSubmitted] = useState(false);
     const addFiles = (e) => {
         e.stopPropagation();
         e.preventDefault();
@@ -65,6 +66,7 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
             setLoading(false);
             setDocumentsList([]);
             setProgressText("");
+            setHasSubmitted(false);
         }
     }, [isOpen]);
 
@@ -77,6 +79,9 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+
+        if (hasSubmitted) return;
+
         if (!chatId || files.length === 0) {
             setStatus({
                 type: "error",
@@ -85,6 +90,7 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
             return;
         }
 
+        setHasSubmitted(true); 
         setLoading(true);
         setDocumentsList([]);
         setProgressText(`Procesando ${files.length} PDF(s)...`);
@@ -148,157 +154,163 @@ export default function ConnectFolderModal({ isOpen, onClose, chatId, onConnecte
     };
 
     return createPortal(
-        <div
-            className="
-                fixed inset-0 z-[9999]
-                flex items-center justify-center
-                bg-black/40 backdrop-blur-sm
-            "
-        >
-            {/* Modal */}
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center">
+            {/* BACKDROP */}
             <div
-                className="
-                    w-full max-w-lg rounded-2xl p-6
-                    bg-[var(--bg-elevated)] text-[var(--text)]
-                    shadow-2xl border border-[var(--border-soft)]
-                "
+                className="absolute inset-0"
+                style={{ background: "rgba(0,0,0,0.4)" }}
+                onClick={() => {
+                    if (!loading) onClose();
+                }}
+            />
+
+            {/* PANEL */}
+            <div
+                className="relative z-50 w-full max-w-xl max-h-[80vh] rounded-2xl shadow-2xl flex flex-col"
+                style={{
+                    background: "var(--bg-main, #ffffff)",
+                    border: "1px solid var(--border-soft)",
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
             >
-                {/* Header */}
-                <div className="flex items-start justify-between gap-4">
-                    <div>
-                        <h2 className="flex items-center gap-2 text-lg font-semibold">
-                            <FolderOpen size={20} />
-                            Subir PDFs desde carpeta
+                {/* HEADER */}
+                <div className="relative flex items-center justify-center px-5 py-4 border-b border-[var(--border-soft)]">
+                    <div className="text-center">
+                        <h2
+                            className="text-base font-semibold"
+                            style={{ color: "var(--text-main)" }}
+                        >
+                            Carpeta de PDFs
                         </h2>
-                        <p className="mt-1 text-sm text-[var(--text-soft)]">
-                            Selecciona una carpeta para subir todos los PDFs encontrados.
+                        <p
+                            className="text-xs mt-0.5"
+                            style={{ color: "var(--text-soft)" }}
+                        >
+                            Se usará en este chat.
                         </p>
                     </div>
 
+                    {/* Cerrar (X) */}
                     <button
                         type="button"
                         onClick={onClose}
-                        className="
-                            w-8 h-8 flex items-center justify-center rounded-full
-                            hover:bg-[var(--bg-soft)] transition
-                        "
                         disabled={loading}
+                        className="absolute right-3 top-3 w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--bg-soft)] transition disabled:opacity-60 disabled:cursor-not-allowed"
+                        aria-label="Cerrar"
                     >
-                        <X size={16} />
+                        <X size={18} style={{ color: "var(--text-main)" }} />
                     </button>
                 </div>
 
-                {/* Body */}
-                <form className="mt-4 space-y-4" onSubmit={handleSubmit}>
-                    <div>
-                        <label className="block mb-1 text-sm font-medium">
-                            Seleccionar carpeta
-                        </label>
-                        <div
-                            className="
-                                border border-dashed border-[var(--border-soft)]
-                                rounded-xl p-4 flex flex-col items-center justify-center gap-2
-                                bg-[var(--bg-soft)]
-                            "
-                            onDrop={addFiles}
-                            onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                {/* CONTENIDO */}
+                <form 
+                    id="connect-folder-form"
+                    className="flex-1 overflow-y-auto px-5 py-5" 
+                    onSubmit={handleSubmit}
+                >
+                    {/* Dropzone */}
+                    <div
+                        className="rounded-2xl border border-dashed px-6 py-10 flex flex-col items-center text-center"
+                        style={{
+                            borderColor: "var(--border-soft)",
+                            background: "var(--bg-main, #ffffff)", // todo blanco
+                        }}
+                        onDrop={addFiles}
+                        onDragOver={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                        }}
+                    >
+                        <FolderOpen size={30} style={{ color: "var(--text-soft)" }} />
+
+                        <p className="mt-3 text-sm" style={{ color: "var(--text-soft)" }}>
+                            Búscala en tu equipo.
+                        </p>
+
+                        <button
+                            type="button"
+                            onClick={() => document.getElementById("folder-input").click()}
+                            disabled={loading}
+                            className="mt-5 px-5 py-2.5 rounded-xl text-sm font-semibold transition disabled:opacity-60 disabled:cursor-not-allowed"
+                            style={{
+                                background: "var(--accent)",
+                                color: "#fff",
+                            }}
                         >
-                            <FolderOpen size={32} />
-                            <p className="text-sm text-[var(--text-soft)] text-center">
-                                Arrastra y suelta una carpeta aquí o selecciona una carpeta para subir todos los PDFs encontrados.
-                            </p>
-                            <button
-                                type="button"
-                                onClick={() => document.getElementById('folder-input').click()}
-                                className="px-4 py-2 bg-[var(--accent)] text-white rounded-lg text-sm hover:opacity-90 transition"
-                                disabled={loading}
-                            >
-                                Seleccionar carpeta
-                            </button>
-                            <input
-                                id="folder-input"
-                                type="file"
-                                multiple
-                                directory="true"
-                                webkitdirectory="true"
-                                className="hidden"
-                                onChange={handleFileChange}
-                                disabled={loading}
-                            />
-                        </div>
+                            Seleccionar
+                        </button>
+
+                        <input
+                            id="folder-input"
+                            type="file"
+                            multiple
+                            directory="true"
+                            webkitdirectory="true"
+                            className="hidden"
+                            onChange={handleFileChange}
+                            disabled={loading}
+                        />
+
                         {files.length > 0 && (
-                            <p className="mt-2 text-xs text-[var(--text-soft)]">
+                            <p className="mt-4 text-xs" style={{ color: "var(--text-soft)" }}>
                                 {files.length} PDF(s) seleccionados.
                             </p>
                         )}
                     </div>
 
-                    {/* Mensaje de estado / toast interno */}
+                    {/* Progreso / Estado */}
                     {(status || progressText) && (
-                        <div className="mt-2 space-y-2">
-                            {status && (
-                                <div
-                                    className={`
-                                        flex items-start gap-2 rounded-lg px-3 py-2 text-sm
-                                        ${
-                                            status.type === "success"
-                                                ? "bg-emerald-500/10 text-emerald-400"
-                                                : status.type === "error"
-                                                ? "bg-red-500/10 text-red-400"
-                                                : "bg-[var(--bg-soft)] text-[var(--text-soft)]"
-                                        }
-                                    `}
-                                >
-                                    {renderStatusIcon()}
-                                    <p>{status.text}</p>
-                                </div>
-                            )}
+                        <div className="mt-4 space-y-2">
                             {progressText && (
                                 <div
-                                    className="
-                                        flex items-start gap-2 rounded-lg px-3 py-2 text-xs
-                                        bg-[var(--bg-soft)] text-[var(--text-soft)]
-                                    "
-                                >
-                                    <Loader2 className="animate-spin mt-0.5" size={14} />
-                                    <p>{progressText}</p>
-                                </div>
-                            )}
-                        </div>
-                    )}
+                                    className="flex items-center gap-2 rounded-xl px-4 py-3 border"
+                                    style={{
+                                        borderColor: "var(--border-soft)",
+                                        background: "var(--bg-soft, #f6f7fb)",
+                                        color: "var(--text-soft)",
+                                }}
+                            >
+                                <Loader2 className="animate-spin" size={16} />
+                                <span className="text-sm">{progressText}</span>
+                            </div>
+                        )}
 
-                    {/* Footer */}
-                    <div className="flex justify-end gap-2 mt-4">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="
-                                px-4 py-2 rounded-xl text-sm font-medium
-                                bg-[var(--bg-soft)]
-                                border border-[var(--border-soft)]
-                            "
-                            disabled={loading}
-                        >
-                            Cancelar
-                        </button>
-                        <button
-                            type="submit"
-                            disabled={loading || !chatId || files.length === 0}
-                            className="
-                                px-4 py-2 rounded-xl text-sm font-medium
-                                bg-[var(--accent)]
-                                text-white
-                                disabled:opacity-60 disabled:cursor-not-allowed
-                                inline-flex items-center gap-2
-                            "
-                        >
-                            {loading && <Loader2 className="animate-spin" size={16} />}
-                            {loading ? "Subiendo PDFs..." : "Subir PDFs"}
-                        </button>
+                        {status && (
+                            <div
+                                className="flex items-start gap-2 rounded-xl px-4 py-3 border"
+                                style={{
+                                    borderColor: "var(--border-soft)",
+                                    background: "var(--bg-soft, #f6f7fb)",
+                                    color: "var(--text-soft-strong)",
+                                }}
+                            >
+                                {renderStatusIcon()}
+                                <p className="text-sm leading-snug">{status.text}</p>
+                            </div>
+                        )}
                     </div>
-                </form>
+                )}
+            </form>
+
+            {/* FOOTER */}
+            <div className="px-5 py-4 border-t border-[var(--border-soft)] flex justify-end gap-2">
+                <button
+                    type="submit"
+                    form="connect-folder-form"
+                    disabled={hasSubmitted || loading || !chatId || files.length === 0}
+                    className="px-5 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition disabled:opacity-60 disabled:cursor-not-allowed"
+                    style={{
+                        background: "var(--accent)",
+                        color: "#fff",
+                    }}
+                >
+                    {loading ? "Procesando..." : hasSubmitted ? "Conectado" : "Conectar"}
+                </button>
+
             </div>
-        </div>,
-        document.body
+        </div>
+    </div>,
+    document.body
     );
+
 }

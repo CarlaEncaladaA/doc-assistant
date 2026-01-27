@@ -70,18 +70,23 @@ export default function ChatMessage({ type, text }) {
     // 🤖 RESPUESTA DEL MODELO
     // ============================
     if (isAI) {
+        const welcomeText =
+            "¡Hola! Pregunta sobre tus PDFs o conecta una carpeta para analizarlos.";
+
+        const isWelcome = text === welcomeText;
+
         return (
-            <div className="flex justify-start mb-6 px-4">
-                <p
-                    className="leading-relaxed max-w-[75%]"
-                    style={{
-                        color: "var(--ai-text)",
-                        lineHeight: "1.55",
-                        fontSize: "0.97rem",
-                    }}
-                >
-                    {text}
-                </p>
+            <div className={`flex mb-6 px-4 ${isWelcome ? "justify-center" : "justify-start"}`}>
+            <p
+                className={`leading-relaxed max-w-[75%] ${isWelcome ? "text-center" : ""}`}
+                style={{
+                color: "var(--ai-text)",
+                lineHeight: "1.55",
+                fontSize: "0.97rem",
+                }}
+            >
+                {text}
+            </p>
             </div>
         );
     }

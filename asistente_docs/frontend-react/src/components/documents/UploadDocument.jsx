@@ -16,35 +16,57 @@ export default function UploadDocument({ onUploaded }) {
 
     return (
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            {/* Label + input "card" */}
+            <div
+                className="rounded-2xl border p-4"
+                style={{
+                    background: "var(--bg-main, #fff)",
+                    borderColor: "var(--border-soft)",
+                }}
+            >
 
-            {/* INPUT ARCHIVO */}
-            <input
-                type="file"
-                accept="application/pdf"
-                onChange={handleSelect}
-                className="
-                    w-full rounded-md px-3 py-2 text-sm
-                    bg-white text-gray-900 
-                    border border-gray-300
+                <input
+                    type="file"
+                    accept="application/pdf"
+                    onChange={handleSelect}
+                    className="
+                        w-full rounded-xl px-3 py-2 text-sm
+                        border outline-none
+                        file:mr-3 file:px-3 file:py-2 file:rounded-lg
+                        file:border-0 file:text-sm file:font-semibold
+                        file:cursor-pointer
+                    "
+                    style={{
+                        background: "var(--bg-main, #fff)",
+                        color: "var(--text-main)",
+                        borderColor: "var(--border-soft)",
+                    }}
+                />
 
-                    dark:bg-[#2a2a2a] dark:text-gray-200
-                    dark:border-[#444]
-                "
-            />
+                <p className="mt-2 text-xs text-center" style={{ color: "var(--text-soft)" }}>
+                    Solo .pdf
+                </p>
 
-            {/* BOTÓN CARGAR */}
+            </div>
+
+            {/* Botón cargar */}
             <button
                 type="submit"
                 disabled={!selectedFile}
                 className="
-                    w-full px-4 py-2 rounded-md text-white text-sm
-                    bg-blue-600 hover:bg-blue-700 transition
-
-                    disabled:bg-gray-400 disabled:cursor-not-allowed
+                    w-full px-4 py-2 rounded-xl text-sm font-semibold
+                    inline-flex items-center justify-center gap-2
+                    transition
+                    disabled:opacity-60 disabled:cursor-not-allowed
                 "
+                style={{
+                    background: "var(--accent)",
+                    color: "#fff",
+                }}
             >
-                Cargar Documento
+                Añadir
             </button>
         </form>
     );
+
 }

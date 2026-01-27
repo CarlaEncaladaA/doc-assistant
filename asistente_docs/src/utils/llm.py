@@ -1,6 +1,7 @@
 """
 Minimal custom LLM for local/remote Ollama (/api/generate)
 """
+import asyncio
 import json
 import httpx
 from typing import List, Optional, Any
@@ -59,7 +60,7 @@ class LocalAPILLM(LLM):
                 return response.json().get("response", "").strip()
 
         except httpx.TimeoutException:
-            return "❌ Ollama timeout."
+            return "Ups, la respuesta tardó demasiado. Vuelve a intentarlo en unos segundos."
         except httpx.RequestError as e:
             return f"❌ Ollama connection error: {e}"
         except Exception as e:
@@ -85,8 +86,10 @@ class LocalAPILLM(LLM):
 
             return self._clean_text(full_text)
 
-        except Exception as e:
-            return f"❌ Streaming error: {e}"
+        #except Exception as e:
+            #return f"❌ Streaming error: {e}"
+        except asyncio.TimeoutError:
+            return "Ups, la respuesta tardó demasiado. Vuelve a intentarlo en unos segundos."
 
     # ------------------------------------------------------------------
 
