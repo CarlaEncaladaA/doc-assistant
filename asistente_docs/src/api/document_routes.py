@@ -92,7 +92,7 @@ async def upload_chat_folder(
         file_names = [f.filename for f in files]
         chat_manager.add_message(chat_id, {
             "type": "document",
-            "text": f"Carpeta con {len(files)} documentos subida: {', '.join(file_names)}.",
+            "text": f"Carpeta conectada: {len(files)} PDFs subidos y procesados.",
         })
 
         return result

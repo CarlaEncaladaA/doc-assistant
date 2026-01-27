@@ -53,7 +53,7 @@ export default function QueryBox({
     setQuestion("");
     setLoading(true);
 
-    const chatDocs = await listChatDocuments(effectiveChatId);
+    //const chatDocs = await listChatDocuments(effectiveChatId);
 
     try {
       const chatDocs = await listChatDocuments(effectiveChatId);
@@ -129,7 +129,9 @@ export default function QueryBox({
   // =============================
   const connectFolder = async () => {
     const effectiveChatId =
-      chatId || (ensureChat ? await ensureChat({ source: "document", navigateOnCreate: false }) : null);
+      chatId || (typeof ensureChat === "function"
+        ? await ensureChat({ source: "document", navigateOnCreate: false })
+        : null);
 
     if (!effectiveChatId) return;
 

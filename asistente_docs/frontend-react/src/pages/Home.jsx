@@ -48,6 +48,7 @@ export default function Home({
         return words.length > 40 ? words.slice(0, 40).trim() + "…" : words;
     };
 
+
     // source: "user" | "document"
     const ensureChat = async ({ source, firstText, navigateOnCreate = false } = {}) => {
         if (chatId) return chatId;

@@ -6,7 +6,7 @@ import {
     Trash2
 } from "lucide-react";
 import { useEffect, useState, useCallback } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -15,6 +15,10 @@ export default function Sidebar({
 }) {
     const navigate = useNavigate();
     const { chatId } = useParams();
+    const location = useLocation();
+    // id real desde la URL (funciona igual para /:id y detecta /new)
+    const activeChatIdFromUrl = location.pathname.split("/").filter(Boolean)[0];
+    const activeChatId = activeChatIdFromUrl === "new" ? null : activeChatIdFromUrl;
     const [chats, setChats] = useState([]);
     const [loadingChats, setLoadingChats] = useState(false);
     const [error, setError] = useState(null);
@@ -225,7 +229,7 @@ export default function Sidebar({
                 {!loadingChats &&
                     !error &&
                     chats.map((chat) => {
-                    const isActive = chat.id === chatId;
+                    const isActive = activeChatId && String(chat?.id) === String(activeChatId);
                     const displayDateIso =
                         chat.last_used_at || chat.updated_at || chat.created_at;
                     const dateLabel = formatDate(displayDateIso);
@@ -236,11 +240,15 @@ export default function Sidebar({
                         key={chat.id}
                         onClick={() => handleSelectChatClick(chat)}
                         onDoubleClick={() => handleRenameChat(chat)}
-                        className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-[var(--bg-soft)] transition cursor-pointer ${
-                            isActive
-                            ? "bg-[var(--bg-soft)] border border-[var(--border-soft)]"
-                            : ""
-                        }`}
+                        className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg transition cursor-pointer
+                            hover:bg-[var(--bg-soft)]
+                            ${isActive ? "border border-[var(--border-soft)] font-semibold" : ""}
+                        `}
+                        style={{
+                            background: isActive ? "var(--bg-soft)" : "transparent",
+                            border: isActive ? "1px solid var(--border-soft)" : "1px solid transparent",
+                            boxShadow: isActive ? "0 0 0 1px var(--border-soft)" : "none",
+                        }}
                         >
                         <div className="flex-1 min-w-0 text-left">
                             <p
