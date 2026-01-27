@@ -10,6 +10,7 @@ export default function QueryBox({
   chatId,
   disabled,
   onDocumentsUpdated,
+  ensureChat
 }) {
   const { queryDocuments, uploadDocument, listChatDocuments } = useApi();
   const [question, setQuestion] = useState("");
@@ -18,8 +19,10 @@ export default function QueryBox({
   const [showFolderModal, setShowFolderModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [pendingDocs, setPendingDocs] = useState(0);
+  const [folderChatId, setFolderChatId] = useState(null);
 
-  const canInteract = !disabled && !!chatId;
+  const canInteract = !disabled;
+  //const canInteract = !disabled && !!chatId;
 
   // =============================
   //   ENVIAR MENSAJE NORMAL
@@ -27,33 +30,43 @@ export default function QueryBox({
   const send = async (e) => {
     e?.preventDefault();
     const trimmed = question.trim();
-    if (!trimmed || !chatId) return;
+    if (!trimmed) return;
 
-    // ✅ Si hay PDFs en procesamiento, no consultes todavía (evita 400 "No hay documentos...")
+    const effectiveChatId =
+      chatId || (typeof ensureChat === "function"
+        ? await ensureChat({ source: "user", firstText: trimmed, navigateOnCreate: true })
+        : null);
+
+    if (!effectiveChatId) return;
+
+    // ✅ Si hay PDFs en procesamiento, no consultes todavía
     if (pendingDocs > 0) {
       onSend({
         type: "system",
         text: `Aún estoy procesando ${pendingDocs} documento(s). Espera a que termine y vuelve a preguntar.`,
+        chatId: effectiveChatId,
       });
       return;
     }
 
-    onSend({ type: "user", text: trimmed });
+    onSend({ type: "user", text: trimmed, chatId: effectiveChatId });
     setQuestion("");
     setLoading(true);
 
+    const chatDocs = await listChatDocuments(effectiveChatId);
+
     try {
-      // Get documents for this chat
-      const chatDocs = await listChatDocuments(chatId);
+      const chatDocs = await listChatDocuments(effectiveChatId);
       const docIds = chatDocs.documents?.map((doc) => doc.document_id) || [];
 
-      const data = await queryDocuments(chatId, trimmed, docIds);
-      onSend({ type: "ai", text: data.answer || "Sin respuesta generada." });
+      const data = await queryDocuments(effectiveChatId, trimmed, docIds);
+      onSend({ type: "ai", text: data.answer || "Sin respuesta generada.", chatId: effectiveChatId });
     } catch (err) {
       console.error("Error querying documents:", err);
       onSend({
         type: "error",
         text: err.message || "No se pudo conectar al servidor.",
+        chatId: effectiveChatId,
       });
     } finally {
       setLoading(false);
@@ -64,45 +77,46 @@ export default function QueryBox({
   //   SUBIR PDF REAL
   // =============================
   const uploadPDF = async (file) => {
-    if (!file || !chatId) return;
+    if (!file) return;
 
-    onSend({ type: "document", text: file.name });
+    // ✅ crear chat si no existe (título “Nuevo chat”)
+    const effectiveChatId =
+      chatId || (typeof ensureChat === "function"
+        ? await ensureChat({ source: "document", navigateOnCreate: false })
+        : null);
+
+    if (!effectiveChatId) return;
+
     setLoading(true);
-    setPendingDocs((prev) => prev + 1); // Increment pending docs
+    setPendingDocs((prev) => prev + 1);
 
     try {
-      const data = await uploadDocument(chatId, file);
+      const data = await uploadDocument(effectiveChatId, file);
       const docId = data.document_id || data.doc_id || data.id;
 
       if (!docId) {
-        onSend({
-          type: "error",
-          text: "El servidor no devolvió document_id.",
-        });
+        onSend({ type: "error", text: "El servidor no devolvió document_id.", chatId: effectiveChatId });
         return;
       }
 
       onSend({
         type: "ai",
         text: `📄 Procesando "${file.name}": Extrayendo texto → Creando chunks → Generando embeddings → Indexando en FAISS...`,
+        chatId: effectiveChatId,
       });
 
-      // refresca inmediato
       if (onDocumentsUpdated) onDocumentsUpdated();
 
-      // Documento ya procesado e indexado, marcar como completado
       setPendingDocs((prev) => Math.max(0, prev - 1));
       onSend({
         type: "ai",
         text: `Documento “${file.name}” listo.\n\nIndexación: PDF → Texto → ${data.chunks_created ?? "N"} chunks → Embeddings → FAISS`,
+        chatId: effectiveChatId,
       });
     } catch (err) {
-      setPendingDocs((prev) => Math.max(0, prev - 1)); // Decrement on error
+      setPendingDocs((prev) => Math.max(0, prev - 1));
       console.error("Error uploading document:", err);
-      onSend({
-        type: "error",
-        text: err.message || "No se pudo conectar al servidor.",
-      });
+      onSend({ type: "error", text: err.message || "No se pudo conectar al servidor.", chatId: effectiveChatId });
     } finally {
       setLoading(false);
       setShowUpload(false);
@@ -113,7 +127,13 @@ export default function QueryBox({
   // =============================
   //   OPCIÓN: Conectar carpeta
   // =============================
-  const connectFolder = () => {
+  const connectFolder = async () => {
+    const effectiveChatId =
+      chatId || (ensureChat ? await ensureChat({ source: "document", navigateOnCreate: false }) : null);
+
+    if (!effectiveChatId) return;
+
+    setFolderChatId(effectiveChatId);
     setShowFolderModal(true);
     setShowMenu(false);
   };
@@ -174,7 +194,7 @@ export default function QueryBox({
 
                 <button
                   type="button"
-                  onClick={() => { connectFolder(); setShowMenu(false); }}
+                  onClick={connectFolder}
                   className="flex items-center w-full gap-2 px-3 py-2 text-sm transition rounded-lg hover:opacity-80"
                 >
                   <FolderOpen size={16} />
@@ -232,10 +252,10 @@ export default function QueryBox({
         )}
       </ModalPDF>
 
-      {/* MODAL NUEVO — conectar carpeta */}
+      {/* MODAL — conectar carpeta */}
       <ConnectFolderModal
         isOpen={showFolderModal}
-        chatId={chatId}
+        chatId={folderChatId || chatId}
         onClose={() => setShowFolderModal(false)}
         onConnected={(info) => {
           if (!info) return;
@@ -244,7 +264,11 @@ export default function QueryBox({
           onSend({
             type: "system",
             text: `Carpeta conectada correctamente (${count} PDFs indexados).`,
+            chatId: folderChatId || chatId
           });
+
+          if (onDocumentsUpdated) onDocumentsUpdated(); // clave para ver docs al instante
+
         }}
       />
     </>

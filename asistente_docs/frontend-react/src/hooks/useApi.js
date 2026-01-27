@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 
-const API_BASE = import.meta.env.VITE_API_URL;
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 if (!API_BASE) {
   console.error('VITE_API_URL is not configured');

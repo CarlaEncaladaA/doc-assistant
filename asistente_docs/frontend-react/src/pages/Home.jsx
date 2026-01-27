@@ -26,6 +26,7 @@ export default function Home({
     const [showDocsModal, setShowDocsModal] = useState(false);
 
     const messagesEndRef = useRef(null);
+    const creatingRef = useRef(null);
 
     // ✅ token para evitar race conditions (cargas cruzadas al cambiar de chat)
     const loadSeqRef = useRef(0);
@@ -39,6 +40,51 @@ export default function Home({
         messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
         }
     }, [messages, autoScroll]);
+
+    const deriveTitle = (text) => {
+        const t = (text || "").trim();
+        if (!t) return "Nuevo chat";
+        const words = t.replace(/\s+/g, " ").split(" ").slice(0, 7).join(" ");
+        return words.length > 40 ? words.slice(0, 40).trim() + "…" : words;
+    };
+
+    // source: "user" | "document"
+    const ensureChat = async ({ source, firstText, navigateOnCreate = false } = {}) => {
+        if (chatId) return chatId;
+
+        if (creatingRef.current) return creatingRef.current;
+
+        setIsCreatingChat(true);
+
+        const title = source === "user" ? deriveTitle(firstText) : "Nuevo chat";
+
+        creatingRef.current = (async () => {
+            const res = await fetch(`${API_BASE}/chats`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ title }),
+            });
+            if (!res.ok) throw new Error("Error creando chat");
+
+            const data = await res.json();
+            const newId = data.chat_id || data.id;
+
+            setChatId(newId);
+
+            // para que Sidebar lo vea
+            if (onChatUpdated) onChatUpdated();
+
+            // opcional: navegar (mejor solo si el primer evento fue "user")
+            if (navigateOnCreate && onChatCreated) onChatCreated(newId);
+
+            return newId;
+        })().finally(() => {
+            creatingRef.current = null;
+            setIsCreatingChat(false);
+        });
+
+        return creatingRef.current;
+    };
 
     // ───────────────────────────────────────────────
     // Cargar un chat existente desde backend
@@ -151,14 +197,19 @@ export default function Home({
     // ───────────────────────────────────────────────
     const handleUserQuestion = async (payload) => {
         // Si no hay chatId, crear uno primero
-        let currentChatId = chatId;
-        if (!currentChatId) {
-            currentChatId = await createNewChat();
-            if (!currentChatId) return;
-        }
+        //let currentChatId = chatId;
+        //if (!currentChatId) {
+            //currentChatId = await createNewChat();
+            //if (!currentChatId) return;
+        //}
 
         // Nuevo flujo -> payload es un objeto { type, text }
         if (!payload || typeof payload !== "object" || !("type" in payload)) return;
+
+        // si QueryBox te manda chatId efectivo, úsalo
+        if (payload.chatId && payload.chatId !== chatId) {
+            setChatId(payload.chatId);
+        }
 
         const { type, text } = payload;
         const isFirstInteraction = messages.length === 0;
@@ -261,7 +312,8 @@ export default function Home({
                     chatId={chatId}
                     disabled={isCreatingChat}
                     onDocumentsUpdated={refreshDocuments}
-                    docIds={chatDocuments.map(d => d.id)}
+                    ensureChat={ensureChat}
+                    //docIds={chatDocuments.map(d => d.id)}
                 />
             </footer>
 

@@ -161,19 +161,6 @@ function formatBytes(bytes) {
                         </div>
                         </div>
 
-                        <div className="flex gap-1">
-                            <button
-                                onClick={() => window.open(`${API_BASE}/files/${id}`, '_blank')}
-                                className="px-2 py-1 text-xs rounded border hover:bg-[var(--bg-soft)] transition"
-                                style={{
-                                    borderColor: "var(--border-soft)",
-                                    color: "var(--text-main)",
-                                }}
-                                title="Abrir documento"
-                            >
-                                <ExternalLink size={14} />
-                            </button>
-                        </div>
                     </div>
                     );
                 })}

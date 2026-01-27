@@ -12,6 +12,7 @@ export default function App() {
 
   const [theme, setTheme] = useState(getInitialTheme);
   const [view, setView] = useState("chat"); // chat | settings
+  const [sidebarRefreshToken, setSidebarRefreshToken] = useState(0);
 
     // ───────────────────────────────────────────────
   // Tema claro/oscuro
@@ -32,10 +33,11 @@ export default function App() {
 
     const handleChatCreated = (newChatId) => {
       navigate(`/${newChatId}`);
+      setSidebarRefreshToken((v) => v + 1);
     };
 
     const handleChatUpdatedLocal = () => {
-      // Could trigger a refresh of sidebar chats if needed
+      setSidebarRefreshToken((v) => v + 1);
     };
 
     return (
@@ -61,6 +63,7 @@ export default function App() {
     >
       <Sidebar
         onOpenSettings={() => setView("settings")}
+        refreshToken={sidebarRefreshToken}
       />
 
       <main className="flex flex-col flex-1 h-full overflow-hidden">

@@ -5,13 +5,13 @@ import {
     Settings,
     Trash2
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 export default function Sidebar({
-    onOpenSettings,
+    onOpenSettings, refreshToken = 0
 }) {
     const navigate = useNavigate();
     const { chatId } = useParams();
@@ -25,7 +25,7 @@ export default function Sidebar({
     // ───────────────────────────────────────────────
     // Cargar lista de chats
     // ───────────────────────────────────────────────
-    const loadChats = async () => {
+    const loadChats = useCallback(async () => {
         try {
         setLoadingChats(true);
         setError(null);
@@ -41,11 +41,11 @@ export default function Sidebar({
         } finally {
         setLoadingChats(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
         loadChats();
-    }, []);
+    }, [refreshToken, loadChats]); // o [refreshToken, loadChats] si usas useCallback
 
     // ───────────────────────────────────────────────
     // Crear nuevo chat con nombre
