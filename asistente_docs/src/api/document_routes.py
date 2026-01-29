@@ -127,10 +127,15 @@ def query_chat_documents(chat_id: str, request: QueryRequest):
     try:
         chat_manager = ChatManager()
         
-        # Ensure chat exists, create if not
+        # Asegurar que el chat exista.
+        # (ChatManager.create_chat() genera un id nuevo, por eso aquí no intentamos
+        # crear un chat con un id forzado: eso daba TypeError y rompía consultas.)
         chat = chat_manager.get_chat(chat_id)
         if not chat:
-            chat_manager.create_chat("Nuevo chat", chat_id=chat_id)  # si tu método lo soporta
+            raise HTTPException(
+                status_code=404,
+                detail="Chat not found. Create a chat first (POST /chats) before querying documents.",
+            )
         
         # Save user message to chat
         print(f"Saving user message to chat {chat_id}: {request.question[:50]}...")

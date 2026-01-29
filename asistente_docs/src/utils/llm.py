@@ -1,5 +1,14 @@
-"""
-Minimal custom LLM for local/remote Ollama (/api/generate)
+"""src/utils/llm.py
+
+Minimal custom LLM wrapper for Ollama-compatible `/api/generate`.
+
+Nota de calidad (RAG): cuando el parsing de *streaming* se hace con `iter_text()`
+(trozos arbitrarios), es MUY fácil perder tokens (JSON cortado o múltiples JSON
+en el mismo chunk). Eso termina en respuestas incompletas o vacías y se siente
+como “no encontró” o “respondió cualquier cosa”.
+
+Por eso aquí se parsea por líneas JSON (`iter_lines`) y se corta cuando llega
+`done: true`.
 """
 import asyncio
 import json
@@ -12,7 +21,7 @@ from langchain.callbacks.manager import CallbackManagerForLLMRun
 from ..core.config import settings
 
 
-USE_STREAM = True  # Toggle streaming here
+USE_STREAM = bool(getattr(settings, "LLM_STREAM", True))
 
 
 class LocalAPILLM(LLM):
@@ -41,7 +50,21 @@ class LocalAPILLM(LLM):
             "prompt": prompt,
             "system": "Responde únicamente en español. Todas tus respuestas deben estar en español, sin importar el idioma de la pregunta del usuario.",
             "stream": USE_STREAM,
+            # Ollama toma hiperparámetros dentro de `options`.
+            # Si no los enviamos, usa defaults (más creatividad => más alucinación).
+            "options": {
+                "temperature": float(self.temperature),
+                "num_predict": int(self.max_tokens),
+                "top_p": float(getattr(settings, "OLLAMA_TOP_P", 0.9)),
+                "top_k": int(getattr(settings, "OLLAMA_TOP_K", 40)),
+                "repeat_penalty": float(getattr(settings, "OLLAMA_REPEAT_PENALTY", 1.1)),
+            },
         }
+
+        if stop:
+            # Ollama espera una lista en `stop` dentro de options
+            payload.setdefault("options", {})
+            payload["options"]["stop"] = stop
 
         timeout = httpx.Timeout(
             connect=settings.LLM_CONNECT_TIMEOUT,
@@ -69,27 +92,44 @@ class LocalAPILLM(LLM):
     # ------------------------------------------------------------------
 
     def _stream(self, client: httpx.Client, payload: dict) -> str:
+        """Consume streaming NDJSON de Ollama.
+
+        Ollama típicamente devuelve una línea JSON por evento, por ejemplo:
+        {"response": "hola", "done": false}\n
+        Si se intenta `json.loads()` sobre chunks arbitrarios, se pierde contenido.
+        """
         full_text = ""
 
         try:
             with client.stream("POST", self.api_url, json=payload) as response:
                 response.raise_for_status()
 
-                for line in response.iter_text():
-                    if not line.strip():
+                # `iter_lines()` entrega líneas completas (mejor para NDJSON)
+                for raw in response.iter_lines():
+                    if not raw:
                         continue
+
+                    line = raw.decode("utf-8", errors="ignore") if isinstance(raw, (bytes, bytearray)) else str(raw)
+                    line = line.strip()
+                    if not line:
+                        continue
+
                     try:
                         data = json.loads(line)
-                        full_text += data.get("response", "")
+                        if data.get("error"):
+                            return f"❌ Ollama error: {data['error']}"
                     except json.JSONDecodeError:
+                        # Ignorar líneas corruptas, pero NO abandonar todo el stream.
                         continue
 
-            return self._clean_text(full_text)
+                    full_text += data.get("response", "") or ""
+                    if data.get("done") is True:
+                        break
 
-        #except Exception as e:
-            #return f"❌ Streaming error: {e}"
-        except asyncio.TimeoutError:
+            return self._clean_text(full_text)
+        except (httpx.TimeoutException, asyncio.TimeoutError):
             return "Ups, la respuesta tardó demasiado. Vuelve a intentarlo en unos segundos."
+
 
     # ------------------------------------------------------------------
 

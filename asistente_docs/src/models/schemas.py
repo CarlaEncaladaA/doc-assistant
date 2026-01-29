@@ -17,10 +17,14 @@ class QueryRequest(BaseModel):
         description="IDs específicos de documentos (si None, usa los del chat o todos)"
     )
     k: int = Field(
-        default=4,
+        default=12,
         ge=1,
-        le=10,
-        description="Número de chunks más relevantes a recuperar"
+        le=40,
+        description=(
+            "Número de chunks a recuperar. Para PDFs largos (100+ páginas) suele "
+            "funcionar mejor 8–16. Si subes demasiado, puedes saturar el contexto "
+            "del LLM (depende del modelo)."
+        ),
     )
     use_global_faiss: bool = Field(
         default=False,
@@ -35,6 +39,13 @@ class QueryResponse(BaseModel):
     """Response schema for document queries"""
     answer: str = Field(..., description="Respuesta generada por el modelo")
     sources: List[str] = Field(default_factory=list, description="Archivos fuente usados")
+    evidence: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description=(
+            "Evidencias utilizadas para responder (opcional). Cada elemento incluye "
+            "filename/page/chunk_index/snippet para depuración y trazabilidad."
+        ),
+    )
     doc_count: int = Field(..., description="Número de documentos considerados")
     processing_time: float = Field(..., description="Tiempo de procesamiento en segundos")
 

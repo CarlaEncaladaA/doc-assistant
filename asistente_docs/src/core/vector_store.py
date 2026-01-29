@@ -64,17 +64,16 @@ class VectorStoreManager:
             ch.metadata["chat_session_id"] = session_id
             ch.metadata["document_id"] = doc_id
             ch.metadata["filename"] = filename
+            ch.metadata["source"] = filename  # mantiene trazabilidad consistente
             ch.metadata.setdefault("chunk_index", i)
 
         faiss_file = doc_root / "index.faiss"
 
         if faiss_file.exists():
-            vs = FAISS.load_local(
-                str(doc_root),
-                self.embeddings,
-                allow_dangerous_deserialization=True,
-            )
-            vs.add_documents(chunks)
+            # reemplaza para evitar duplicados
+            shutil.rmtree(doc_root, ignore_errors=True)
+            doc_root.mkdir(parents=True, exist_ok=True)
+            vs = FAISS.from_documents(chunks, self.embeddings)
         else:
             vs = FAISS.from_documents(chunks, self.embeddings)
 

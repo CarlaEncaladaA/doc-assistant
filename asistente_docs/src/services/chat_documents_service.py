@@ -5,6 +5,7 @@ Handles upload, indexing, and querying of documents within chat sessions.
 """
 
 import asyncio
+from curses import meta
 import shutil
 import time
 import uuid
@@ -51,7 +52,6 @@ class MultiDocFAISSRetriever(BaseRetriever):
     - Etapa 2: búsqueda profunda en esos docs, top-k global de chunks
     """
 
-    # ✅ Campos Pydantic (evita el error "object has no field ...")
     vector_store: Any
     chat_id: str
     doc_ids: List[str]
@@ -59,36 +59,49 @@ class MultiDocFAISSRetriever(BaseRetriever):
     per_doc_k: int = 12
     top_docs: int = 10
     fetch_k_multiplier: int = 4
+    score_threshold: float = 1.25
+    quick_k: int = 6
 
     class Config:
         arbitrary_types_allowed = True
         extra = "allow"
 
-    def _safe_similarity_search_with_score(self, vs, query: str, k: int):
-        fn = getattr(vs, "similarity_search_with_score", None)
-        if callable(fn):
-            return fn(query, k=k)
+    def __init__(self, **data: Any):
+        super().__init__(**data)
+        self._vs_cache: Dict[str, Any] = {}
+        self.debug_last: Dict[str, Any] = {}
 
-        fn2 = getattr(vs, "similarity_search_with_relevance_scores", None)
-        if callable(fn2):
-            pairs = fn2(query, k=k)
-            # relevance: mayor = mejor -> lo invertimos para que "menor = mejor"
+    def _get_vs(self, doc_id: str):
+        if doc_id in self._vs_cache:
+            return self._vs_cache[doc_id]
+        vs = self.vector_store.load_vectorstore(self.chat_id, doc_id)
+        self._vs_cache[doc_id] = vs
+        return vs
+
+    def _safe_similarity_search_with_score(self, vs, query: str, k: int):
+        """
+        Normaliza para que 'menor = mejor' cuando sea posible.
+        Preferimos relevance_scores (0..1, mayor=mejor) y lo convertimos a distancia (1-rel).
+        """
+        fn_rel = getattr(vs, "similarity_search_with_relevance_scores", None)
+        if callable(fn_rel):
+            pairs = fn_rel(query, k=k)  # (doc, rel)
             return [(d, 1.0 - float(rel)) for d, rel in pairs]
+
+        fn_score = getattr(vs, "similarity_search_with_score", None)
+        if callable(fn_score):
+            return fn_score(query, k=k)
 
         docs = vs.similarity_search(query, k=k)
         return [(d, 0.0) for d in docs]
 
-    def _rank_docs_by_best_hit(self, query: str, doc_ids: List[str]) -> List[str]:
-        """
-        Etapa 1: calcula el mejor score por doc y devuelve doc_ids ordenados.
-        """
+    def _rank_docs_by_best_hit(self, query: str, doc_ids: List[str]) -> List[Tuple[str, float]]:
         best_per_doc: List[Tuple[str, float]] = []
-
-        quick_k = 2  # solo para decidir candidatos
+        quick_k = max(2, int(getattr(self, "quick_k", 6)))
 
         for doc_id in doc_ids:
             try:
-                vs = self.vector_store.load_vectorstore(self.chat_id, doc_id)
+                vs = self._get_vs(doc_id)
             except Exception:
                 continue
 
@@ -96,69 +109,95 @@ class MultiDocFAISSRetriever(BaseRetriever):
             if not hits:
                 continue
 
-            # mejor (menor) score del doc
             best_score = min(float(s) if s is not None else 0.0 for _, s in hits)
             best_per_doc.append((doc_id, best_score))
 
-        best_per_doc.sort(key=lambda x: x[1])  # menor = mejor
-        return [doc_id for doc_id, _ in best_per_doc]
+        best_per_doc.sort(key=lambda x: x[1])
+        return best_per_doc
 
     def get_relevant_documents(self, query: str) -> List[Document]:
         ids = [d for d in (self.doc_ids or []) if d]
         if not ids:
+            self.debug_last = {"reason": "no_doc_ids"}
             return []
 
-        # ---------
-        # Etapa 1: si hay muchos docs, filtra candidatos (top_docs)
-        # ---------
-        ordered = self._rank_docs_by_best_hit(query, ids)
-        if not ordered:
+        ordered_pairs = self._rank_docs_by_best_hit(query, ids)
+        if not ordered_pairs:
+            self.debug_last = {"reason": "no_rank_hits"}
             return []
 
-        top_docs = int(self.top_docs) if self.top_docs else min(10, len(ordered))
-        candidate_doc_ids = ordered[: min(top_docs, len(ordered))]
+        top_docs = int(self.top_docs) if self.top_docs else min(10, len(ordered_pairs))
+        candidate_pairs = ordered_pairs[: min(top_docs, len(ordered_pairs))]
 
-        # ---------
-        # Etapa 2: búsqueda profunda en docs candidatos
-        # ---------
-        per_doc = int(self.per_doc_k) if self.per_doc_k else 12
-        per_doc = max(4, min(per_doc, 30))
+        threshold = float(getattr(self, "score_threshold", 1.25))
+        candidate_doc_ids = [doc_id for doc_id, best in candidate_pairs if best <= threshold]
+        if not candidate_doc_ids:
+            candidate_doc_ids = [doc_id for doc_id, _ in candidate_pairs]
 
-        # fetch_k real para tener “competencia” (reduce random)
-        fetch_k = per_doc * max(1, int(self.fetch_k_multiplier))
+        per_doc = int(getattr(self, "per_doc_k", 12) or 12)
+        mult = max(1, int(getattr(self, "fetch_k_multiplier", 3) or 3))
+        fetch_k = min(per_doc * mult, 80)
 
         scored: List[Tuple[Document, float]] = []
+        per_doc_counts: Dict[str, int] = {}
 
         for doc_id in candidate_doc_ids:
             try:
-                vs = self.vector_store.load_vectorstore(self.chat_id, doc_id)
+                vs = self._get_vs(doc_id)
             except Exception:
                 continue
 
             hits = self._safe_similarity_search_with_score(vs, query, k=fetch_k)
 
+            # Traer metadata del documento para garantizar filename
+            try:
+                doc_meta = self.vector_store.get_document_metadata(self.chat_id, doc_id) or {}
+            except Exception:
+                doc_meta = {}
+
+            filename = doc_meta.get("filename", "Unknown")
+
             for d, score in hits:
-                # metadata mínima consistente
                 if not getattr(d, "metadata", None):
                     d.metadata = {}
                 d.metadata.setdefault("chat_session_id", self.chat_id)
                 d.metadata.setdefault("document_id", doc_id)
+                d.metadata.setdefault("filename", filename)
+                d.metadata.setdefault("source", filename)
                 scored.append((d, float(score) if score is not None else 0.0))
+                per_doc_counts[doc_id] = per_doc_counts.get(doc_id, 0) + 1
 
         if not scored:
+            self.debug_last = {
+                "reason": "no_scored_hits",
+                "candidate_doc_ids": candidate_doc_ids,
+                "top_docs_pairs": candidate_pairs,
+            }
             return []
 
-        # menor score = mejor
-        scored.sort(key=lambda x: x[1])
+        scored.sort(key=lambda x: x[1])  # menor = mejor
 
-        # Top-k global final (no más de FOLDER_TOP_CHUNKS)
         final_k = int(self.k) if self.k else 10
-        final_k = max(4, min(final_k, getattr(settings, "FOLDER_TOP_CHUNKS", 20)))
+        final_k = max(6, min(final_k, getattr(settings, "FOLDER_TOP_CHUNKS", 20)))
+
+        self.debug_last = {
+            "candidate_doc_ids": candidate_doc_ids,
+            "top_docs_pairs": candidate_pairs,
+            "fetch_k": fetch_k,
+            "final_k": final_k,
+            "per_doc_counts": per_doc_counts,
+        }
 
         return [d for d, _ in scored[:final_k]]
 
     async def aget_relevant_documents(self, query: str) -> List[Document]:
         return self.get_relevant_documents(query)
+
+    def _get_relevant_documents(self, query: str) -> List[Document]:
+        return self.get_relevant_documents(query)
+
+    async def _aget_relevant_documents(self, query: str) -> List[Document]:
+        return await self.aget_relevant_documents(query)
 
 
 class ChatDocumentsService:
@@ -258,111 +297,137 @@ class ChatDocumentsService:
     # ============================================================
     # ✅ Opción B: query robusta (2 etapas) + límites razonables
     # ============================================================
-    from typing import Optional, List, Dict, Any
-from langchain.chains import RetrievalQA
+    def query_chat_documents(
+        self,
+        chat_id: str,
+        question: str,
+        doc_ids: Optional[List[str]] = None,
+        k: int = 20,
+    ) -> Dict[str, Any]:
+        start_time = time.time()
 
-try:
-    from langchain.prompts import PromptTemplate
-except Exception:
-    PromptTemplate = None
+        if not question or not question.strip():
+            raise ValueError("Question cannot be empty")
 
+        try:
+            effective_doc_ids = doc_ids or self.chat_manager.get_documents_for_chat(chat_id)
+            effective_doc_ids = [d for d in (effective_doc_ids or []) if isinstance(d, str) and d.strip()]
 
-def query_chat_documents(
-    self,
-    chat_id: str,
-    question: str,
-    doc_ids: Optional[List[str]] = None,
-    k: int = 20,
-) -> Dict[str, Any]:
-    start_time = time.time()
+            if not effective_doc_ids:
+                raise FileNotFoundError(
+                    "No documents have been uploaded to this chat session yet. Please upload a PDF document first."
+                )
 
-    if not question or not question.strip():
-        raise ValueError("Question cannot be empty")
+            top_docs = getattr(settings, "FOLDER_TOP_DOCS", 10)
+            top_chunks = getattr(settings, "FOLDER_TOP_CHUNKS", 20)
 
-    try:
-        effective_doc_ids = doc_ids or self.chat_manager.get_documents_for_chat(chat_id)
-
-        # como tu repo devuelve List[str], esto es suficiente
-        effective_doc_ids = [d for d in (effective_doc_ids or []) if isinstance(d, str) and d.strip()]
-
-        if not effective_doc_ids:
-            raise FileNotFoundError(
-                "No documents have been uploaded to this chat session yet. Please upload a PDF document first."
+            retriever = MultiDocFAISSRetriever(
+                vector_store=self.vector_store,
+                chat_id=chat_id,
+                doc_ids=effective_doc_ids,
+                k=min(int(k) if k else 20, top_chunks),
+                per_doc_k=16,
+                top_docs=top_docs,
+                fetch_k_multiplier=3,
+                score_threshold=1.25,
+                quick_k=6,
             )
 
-        top_docs = getattr(settings, "FOLDER_TOP_DOCS", 10)
-        top_chunks = getattr(settings, "FOLDER_TOP_CHUNKS", 20)
+            chain_kwargs = {}
+            if PromptTemplate is not None:
+                # Inyectar metadatos en el CONTEXTO para que el LLM pueda citar páginas.
+                doc_prompt = PromptTemplate(
+                    input_variables=["page_content", "filename", "page_start", "page_end"],
+                    template=(
+                        "FUENTE: {filename} (p. {page_start}-{page_end})\n"
+                        "{page_content}"
+                    ),
+                )
 
-        retriever = MultiDocFAISSRetriever(
-            vector_store=self.vector_store,
-            chat_id=chat_id,
-            doc_ids=effective_doc_ids,
-            k=min(int(k) if k else 20, top_chunks),
-            per_doc_k=16,
-            top_docs=top_docs,
-            fetch_k_multiplier=3,
-        )
+                prompt = PromptTemplate(
+                    input_variables=["context", "question"],
+                    template=(
+                        "Eres un asistente de consulta de documentos PDF.\n"
+                        "Responde usando SOLO el CONTEXTO proporcionado.\n"
+                        "Incluye citas al final de cada oración o párrafo con el formato [archivo, p.X].\n"
+                        "Si no está en el contexto, responde exactamente:\n"
+                        "\"No se encontró esa información en los documentos proporcionados.\".\n"
+                        "No inventes datos.\n\n"
+                        "CONTEXTO:\n{context}\n\n"
+                        "PREGUNTA:\n{question}\n\n"
+                        "RESPUESTA (en español):"
+                    ),
+                )
+                chain_kwargs["prompt"] = prompt
+                chain_kwargs["document_prompt"] = doc_prompt
 
-        chain_kwargs = {}
-        if PromptTemplate is not None:
-            prompt = PromptTemplate(
-                input_variables=["context", "question"],
-                template=(
-                    "Eres un asistente de consulta de documentos PDF.\n"
-                    "Responde usando SOLO el CONTEXTO proporcionado.\n"
-                    "Si no está en el contexto, responde exactamente:\n"
-                    "\"No se encontró esa información en los documentos proporcionados.\".\n"
-                    "No inventes datos.\n\n"
-                    "CONTEXTO:\n{context}\n\n"
-                    "PREGUNTA:\n{question}\n\n"
-                    "RESPUESTA (en español):"
-                ),
+            qa_chain = RetrievalQA.from_chain_type(
+                llm=self.llm,
+                chain_type="stuff",
+                retriever=retriever,
+                return_source_documents=True,
+                chain_type_kwargs=chain_kwargs,
             )
-            chain_kwargs["prompt"] = prompt
 
-        qa_chain = RetrievalQA.from_chain_type(
-            llm=self.llm,
-            chain_type="stuff",
-            retriever=retriever,
-            return_source_documents=True,
-            chain_type_kwargs=chain_kwargs,
-        )
+            result = qa_chain({"query": question})
+            answer = (result.get("result") or "").strip()
+            source_docs = result.get("source_documents") or []
+            
+            # 🔒 Fallback estricto anti-alucinación:
+            # si no hay evidencias, NO permitas que el modelo invente.
+            if not source_docs:
+                answer = "No se encontró esa información en los documentos proporcionados."
+            elif not answer:
+                answer = "No se encontró esa información en los documentos proporcionados."
 
-        result = qa_chain({"query": question})
+            # Evidencias (para depurar “sé que está en el PDF pero no lo encontró”)
+            evidence: List[Dict[str, Any]] = []
+            for d in source_docs:
+                meta = getattr(d, "metadata", None) or {}
+                page_start = meta.get("page_start", meta.get("page", None))
+                page_end = meta.get("page_end", page_start)
+                evidence.append(
+                    {
+                        "filename": meta.get("filename", "Unknown"),
+                        "document_id": meta.get("document_id"),
+                        "page_start": page_start,
+                        "page_end": page_end,
+                        "chunk_index": meta.get("chunk_index"),
+                        "snippet": (getattr(d, "page_content", "") or "")
+                        .replace("\n", " ")
+                        .strip()[:400],
+                    }
+                )
 
-        answer = (result.get("result") or "").strip()
-        source_docs = result.get("source_documents") or []
+            sources = sorted(list(set((d.metadata or {}).get("filename", "Unknown") for d in source_docs)))
+            doc_ids_used = {
+                (d.metadata or {}).get("document_id")
+                for d in source_docs
+                if (d.metadata or {}).get("document_id")
+            }
 
-        sources = sorted(list(set((d.metadata or {}).get("filename", "Unknown") for d in source_docs)))
+            return {
+                "answer": answer,
+                "sources": sources,
+                "evidence": evidence,
+                "doc_count": len(doc_ids_used),
+                "processing_time": time.time() - start_time,
+                "session_id": chat_id,
+                "retriever_debug": getattr(retriever, "debug_last", {}),
+            }
 
-        doc_ids_used = set(
-            (d.metadata or {}).get("document_id")
-            for d in source_docs
-            if (d.metadata or {}).get("document_id")
-        )
-
-        return {
-            "answer": answer,
-            "sources": sources,
-            "doc_count": len(doc_ids_used),
-            "processing_time": time.time() - start_time,
-            "session_id": chat_id,
-        }
-
-    except FileNotFoundError:
-        raise
-    except Exception as e:
-        raise ValueError(f"Query failed: {str(e)}")
+        except FileNotFoundError:
+            raise
+        except Exception as e:
+            raise ValueError(f"Query failed: {str(e)}")
 
     def list_session_documents(self, chat_id: str) -> List[Dict[str, Any]]:
         doc_ids = self.chat_manager.get_documents_for_chat(chat_id)
-
-        documents = []
+        documents: List[Dict[str, Any]] = []
         for doc_id in doc_ids:
             metadata = self.vector_store.get_document_metadata(chat_id, doc_id)
             if metadata:
                 documents.append(metadata)
-
         return documents
 
     def get_chat_documents(self, chat_id: str) -> List[Dict[str, Any]]:
@@ -380,7 +445,6 @@ def query_chat_documents(
 
     async def upload_and_index_folder(self, chat_id: str, files: List[UploadFile]) -> Dict[str, Any]:
         results = {"total_files": len(files), "successful": 0, "failed": 0, "documents": []}
-
         for file in files:
             try:
                 result = await self.upload_and_index_pdf(chat_id=chat_id, file=file)
@@ -389,5 +453,4 @@ def query_chat_documents(
             except Exception as e:
                 results["failed"] += 1
                 print(f"Failed to index {file.filename}: {e}")
-
         return results

@@ -9,6 +9,7 @@ MEJORAS (para PDFs largos):
 - Reducción de ruido por encabezados/pies repetidos (heurística simple)
 - Chunk metadata enriquecida: page_start/page_end + source
 - Splitter con add_start_index para mejor trazabilidad
+- ✅ Ventanas de 2 páginas (stride 1) antes de chunkear (mejora recall en PDFs largos)
 """
 
 import hashlib
@@ -16,7 +17,6 @@ import re
 from pathlib import Path
 from typing import List, Optional, Tuple, Dict
 
-# Mantengo tus imports (compatibilidad)
 from langchain.schema import Document
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_community.document_loaders import PyPDFLoader
@@ -32,22 +32,26 @@ class DocumentProcessor:
     - Load PDFs using PyPDFLoader
     - Clean extracted text (normalize whitespace)
     - Optional heuristic removal of repeated headers/footers (helps long PDFs a LOT)
+    - ✅ Windowing (2-page windows) for better retrieval across page boundaries
     - Extract and chunk text using RecursiveCharacterTextSplitter
     - Attach session-aware metadata
     - Generate deterministic document IDs from FILE BYTES
     """
 
     def __init__(self):
-        # ⚠️ Recomendación práctica para PDFs largos:
+        # Recomendación para PDFs largos:
         # - CHUNK_SIZE 900–1200
         # - OVERLAP 120–200
-        # Si tus settings están muy bajos (<500), aumentan falsos positivos “random”.
         self.text_splitter = RecursiveCharacterTextSplitter(
             chunk_size=settings.CHUNK_SIZE,
             chunk_overlap=settings.CHUNK_OVERLAP,
             separators=["\n\n", "\n", ". ", "; ", ": ", " ", ""],
-            add_start_index=True,  # ✅ ayuda a rastrear
+            add_start_index=True,
         )
+
+        # ✅ Ventana recomendada para tu arquitectura
+        self.window_size = 2  # páginas por ventana
+        self.window_stride = 1  # stride 1 = (1-2), (2-3), (3-4)...
 
     def process_pdf(
         self,
@@ -74,54 +78,94 @@ class DocumentProcessor:
         # ------------------------------------------------------------
         # 1) Limpieza base (espacios / saltos raros) por página
         # ------------------------------------------------------------
-        cleaned_pages = []
+        cleaned_pages: List[Document] = []
+        raw_empty_like = 0
+
         for p in pages:
-            txt = p.page_content or ""
-            txt = self._normalize_text(txt)
+            raw_txt = (p.page_content or "")
+            if len(raw_txt.strip()) < 5:
+                raw_empty_like += 1
+
+            txt = self._normalize_text(raw_txt)
+
             # No te quedes con páginas "vacías"
             if len(txt.strip()) < 5:
                 continue
 
-            # preserva metadata del loader
             meta = dict(p.metadata or {})
             cleaned_pages.append(Document(page_content=txt, metadata=meta))
 
         if not cleaned_pages:
-            raise ValueError(f"No readable text after cleaning: {pdf_path}")
+            raise ValueError(
+                f"No readable text after cleaning: {pdf_path}. "
+                "Si el PDF es escaneado, necesitas OCR."
+            )
+
+        # Si demasiadas páginas son casi vacías, alerta (texto “normal” debería pasar esto)
+        if raw_empty_like / max(1, len(pages)) > 0.6:
+            raise ValueError(
+                "El PDF parece tener poco texto extraíble (posible escaneo/sin OCR). "
+                "Para estos PDFs necesitas OCR para poder buscar contenido."
+            )
 
         # ------------------------------------------------------------
         # 2) Quitar encabezados/pies repetidos (heurística segura)
-        #    Esto reduce MUCHO el “random chunk” en PDFs largos.
         # ------------------------------------------------------------
         cleaned_pages = self._strip_repeated_headers_footers(cleaned_pages)
 
         # ------------------------------------------------------------
-        # 3) Chunking
+        # 3) ✅ Ventanas de 2 páginas (stride 1) ANTES de chunkear
+        #    Esto mejora recall cuando la información cruza el salto de página.
         # ------------------------------------------------------------
-        chunks = self.text_splitter.split_documents(cleaned_pages)
+        window_docs: List[Document] = []
+        n = len(cleaned_pages)
+        ws = max(1, int(self.window_size))
+        stride = max(1, int(self.window_stride))
+
+        i = 0
+        while i < n:
+            win = cleaned_pages[i : i + ws]
+            if not win:
+                break
+
+            merged_text = "\n\n".join(d.page_content for d in win if d.page_content)
+
+            # páginas humanas 1-index basadas en el orden final (post-limpieza)
+            page_start = i + 1
+            page_end = min(i + len(win), n)
+
+            meta = dict(win[0].metadata or {})
+            meta.update({
+                "page_start": page_start,
+                "page_end": page_end,
+            })
+
+            window_docs.append(Document(page_content=merged_text, metadata=meta))
+            i += stride
+
+        if not window_docs:
+            raise ValueError(f"No window docs constructed from PDF: {pdf_path}")
+
+        # ------------------------------------------------------------
+        # 4) Chunking sobre ventanas (no sobre páginas sueltas)
+        # ------------------------------------------------------------
+        chunks = self.text_splitter.split_documents(window_docs)
 
         if not chunks:
             raise ValueError(f"No text chunks extracted from PDF: {pdf_path}")
 
-        filename = pdf_path.name
+        filename = pdf_path.name  # luego tu VectorStoreManager lo reemplaza por el nombre original
 
         # ------------------------------------------------------------
-        # 4) Metadata enriquecida por chunk
+        # 5) Metadata enriquecida por chunk
         # ------------------------------------------------------------
         for idx, chunk in enumerate(chunks):
-            # intenta extraer página desde metadata original (PyPDFLoader suele poner "page")
-            page_val = None
-            try:
-                page_val = (chunk.metadata or {}).get("page", None)
-            except Exception:
-                page_val = None
-
-            # page_start / page_end: si no sabemos, guardamos al menos page si existe
-            page_start = page_val
-            page_end = page_val
-
-            # LangChain suele usar "source" para trazabilidad
             chunk.metadata = dict(chunk.metadata or {})
+
+            # Traer page_start/end desde la ventana (más confiable que loader.page aquí)
+            page_start = chunk.metadata.get("page_start", None)
+            page_end = chunk.metadata.get("page_end", None)
+
             chunk.metadata.update({
                 "document_id": doc_id,
                 "filename": filename,
@@ -141,9 +185,7 @@ class DocumentProcessor:
     # Helpers
     # =========================
     def _hash_file_bytes(self, pdf_path: Path) -> str:
-        """
-        Hash estable por bytes del archivo: rápido y consistente.
-        """
+        """Hash estable por bytes del archivo: rápido y consistente."""
         h = hashlib.sha256()
         with open(pdf_path, "rb") as f:
             for block in iter(lambda: f.read(1024 * 1024), b""):
@@ -151,9 +193,7 @@ class DocumentProcessor:
         return h.hexdigest()
 
     def _normalize_text(self, text: str) -> str:
-        """
-        Normaliza espacios y saltos para mejorar embeddings + retrieval.
-        """
+        """Normaliza espacios y saltos para mejorar embeddings + retrieval."""
         text = text.replace("\x00", " ")
         text = re.sub(r"[ \t]+", " ", text)
         text = re.sub(r"\n{3,}", "\n\n", text)
@@ -165,15 +205,10 @@ class DocumentProcessor:
         - Toma primeras y últimas líneas cortas de cada página
         - Si una misma línea aparece en muchas páginas, se considera header/footer
         - Se elimina de las páginas
-
-        Esto ayuda mucho cuando el PDF tiene:
-        "Universidad X", "Capítulo Y", "Página 32", etc.
         """
         if len(pages) < 8:
-            # con pocos pages, no vale la pena tocar (reduce riesgo)
             return pages
 
-        # recolectar candidatos
         top_counts: Dict[str, int] = {}
         bot_counts: Dict[str, int] = {}
 
@@ -190,13 +225,11 @@ class DocumentProcessor:
             top = pick_top(txt)
             bottom = pick_bottom(txt)
 
-            # solo líneas "cortas" para evitar borrar contenido real
             if 3 <= len(top) <= 80:
                 top_counts[top] = top_counts.get(top, 0) + 1
             if 3 <= len(bottom) <= 80:
                 bot_counts[bottom] = bot_counts.get(bottom, 0) + 1
 
-        # umbral: aparece en >= 35% de páginas → repetido
         threshold = max(3, int(len(pages) * 0.35))
         repeated_top = {k for k, v in top_counts.items() if v >= threshold}
         repeated_bot = {k for k, v in bot_counts.items() if v >= threshold}
@@ -204,16 +237,14 @@ class DocumentProcessor:
         if not repeated_top and not repeated_bot:
             return pages
 
-        cleaned = []
+        cleaned: List[Document] = []
         for p in pages:
             txt = p.page_content or ""
             lines = txt.splitlines()
 
-            # quitar top repetido
             while lines and lines[0].strip() in repeated_top:
                 lines.pop(0)
 
-            # quitar bottom repetido
             while lines and lines[-1].strip() in repeated_bot:
                 lines.pop()
 
