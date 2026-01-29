@@ -29,52 +29,40 @@ from ..utils.llm import LocalAPILLM
 try:
     from langchain_core.retrievers import BaseRetriever
 except Exception:
-    # compat por versiones viejas
     from langchain.schema import BaseRetriever
+
+from langchain.schema import Document
 
 
 class MultiDocFAISSRetriever(BaseRetriever):
-    """
-    Retriever Opción B:
-    - Abre el índice FAISS de cada doc_id (dentro del chat)
-    - Hace similarity_search_with_score por doc
-    - Junta todo y devuelve los top-k globales
-    """
+    # ✅ Campos (Pydantic)
+    vector_store: Any
+    chat_id: str
+    doc_ids: List[str]
+    k: int = 4
 
-    def __init__(
-        self,
-        vector_store: VectorStoreManager,
-        chat_id: str,
-        doc_ids: List[str],
-        k: int = 4,
-    ):
-        super().__init__()
-        self.vector_store = vector_store
-        self.chat_id = chat_id
-        self.doc_ids = [d for d in (doc_ids or []) if d]
-        self.k = int(k) if k else 4
+    class Config:
+        arbitrary_types_allowed = True
+        extra = "allow"
 
     def _safe_similarity_search_with_score(self, vs, query: str, k: int):
         fn = getattr(vs, "similarity_search_with_score", None)
         if callable(fn):
             return fn(query, k=k)
 
-        # fallback si la versión no tiene scores
         docs = vs.similarity_search(query, k=k)
         return [(d, 0.0) for d in docs]
 
     def get_relevant_documents(self, query: str) -> List[Document]:
-        if not self.doc_ids:
+        ids = [d for d in (self.doc_ids or []) if d]
+        if not ids:
             return []
 
-        # recupera algunos por doc para tener “competencia” antes del top global
         per_doc = max(2, min(self.k, 6))
+        scored: List[Tuple[Document, float]] = []
 
-        scored: List[tuple[Document, float]] = []
-
-        for doc_id in self.doc_ids:
+        for doc_id in ids:
             try:
-                # ✅ requiere VectorStoreManager (Opción B) con load_vectorstore(chat_id, doc_id)
                 vs = self.vector_store.load_vectorstore(self.chat_id, doc_id)
             except Exception:
                 continue
@@ -82,19 +70,15 @@ class MultiDocFAISSRetriever(BaseRetriever):
             results = self._safe_similarity_search_with_score(vs, query, k=per_doc)
 
             for d, score in results:
-                # asegurar metadata mínima (fuentes y conteo)
                 d.metadata.setdefault("chat_session_id", self.chat_id)
                 d.metadata.setdefault("document_id", doc_id)
                 scored.append((d, float(score) if score is not None else 0.0))
 
-        # menor score = más cercano (FAISS)
         scored.sort(key=lambda x: x[1])
-
         return [d for d, _ in scored[: self.k]]
 
     async def aget_relevant_documents(self, query: str) -> List[Document]:
         return self.get_relevant_documents(query)
-
 
 class ChatDocumentsService:
     """
@@ -271,17 +255,17 @@ class ChatDocumentsService:
         if not question or not question.strip():
             raise ValueError("Question cannot be empty")
 
-        # ✅ Respeta doc_ids del front (QueryBox los manda)
-        effective_doc_ids = doc_ids or self.chat_manager.get_documents_for_chat(chat_id)
-
-        if not effective_doc_ids:
-            raise FileNotFoundError(
-                "No documents have been uploaded to this chat session yet. "
-                "Please upload a PDF document first."
-            )
-
         try:
-            # Retriever multi-doc (FAISS por doc)
+            # ✅ si frontend manda [] o None, toma los del chat (Mongo)
+            effective_doc_ids = doc_ids or self.chat_manager.get_documents_for_chat(chat_id)
+            effective_doc_ids = [d for d in (effective_doc_ids or []) if d]
+
+            if not effective_doc_ids:
+                raise FileNotFoundError(
+                    "No documents have been uploaded to this chat session yet. Please upload a PDF document first."
+                )
+
+            # ✅ Opción B: Retriever por múltiples FAISS (uno por doc)
             retriever = MultiDocFAISSRetriever(
                 vector_store=self.vector_store,
                 chat_id=chat_id,
@@ -293,7 +277,7 @@ class ChatDocumentsService:
                 llm=self.llm,
                 chain_type="stuff",
                 retriever=retriever,
-                return_source_documents=True,
+                return_source_documents=True
             )
 
             result = qa_chain({"query": question})
@@ -301,26 +285,29 @@ class ChatDocumentsService:
             answer = (result.get("result") or "").strip()
             source_docs = result.get("source_documents") or []
 
-            sources = sorted(list(set(d.metadata.get("filename", "Unknown") for d in source_docs)))
-            used_doc_ids = sorted(list(set(
+            sources = list(set(
+                d.metadata.get("filename", "Unknown")
+                for d in source_docs
+            ))
+
+            doc_ids_used = set(
                 d.metadata.get("document_id")
                 for d in source_docs
                 if d.metadata.get("document_id")
-            )))
+            )
+
+            processing_time = time.time() - start_time
 
             return {
                 "answer": answer,
                 "sources": sources,
-                "doc_count": len(used_doc_ids),
-                "processing_time": time.time() - start_time,
+                "doc_count": len(doc_ids_used),
+                "processing_time": processing_time,
                 "session_id": chat_id,
             }
 
         except FileNotFoundError:
-            raise FileNotFoundError(
-                "No documents have been uploaded to this chat session yet. "
-                "Please upload a PDF document first."
-            )
+            raise
         except Exception as e:
             raise ValueError(f"Query failed: {str(e)}")
 
