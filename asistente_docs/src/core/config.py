@@ -73,7 +73,7 @@ class Settings:
     FOLDER_TOP_DOCS = 20
     FOLDER_TOP_CHUNKS = 40
     #MAX_PDFS_PER_CHAT: int = 10
-    MAX_CHUNKS_PER_CHAT: int = 10_000
+    #MAX_CHUNKS_PER_CHAT: int = 10_000
     #MAX_PDFS_PER_FOLDER: int = 80
     #FOLDER_TOP_DOCS: int = 10      # n.º máx. de documentos candidatos por consulta
     #FOLDER_TOP_CHUNKS: int = 20    # n.º de chunks máx. para el LLM

@@ -57,7 +57,10 @@ export default function QueryBox({
 
     try {
       const chatDocs = await listChatDocuments(effectiveChatId);
-      const docIds = chatDocs.documents?.map((doc) => doc.document_id) || [];
+      // = chatDocs.documents?.map((doc) => doc.document_id) || [];
+      const docIds = (chatDocs.documents || [])
+        .map((doc) => doc.document_id || doc.doc_id || doc.id)
+        .filter(Boolean);
 
       const data = await queryDocuments(effectiveChatId, trimmed, docIds);
       onSend({ type: "ai", text: data.answer || "Sin respuesta generada.", chatId: effectiveChatId });

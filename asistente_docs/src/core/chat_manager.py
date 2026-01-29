@@ -11,6 +11,7 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime, timezone
 import shutil
 from pathlib import Path
+from .config import settings
 
 from .chat_repository_mongo import ChatRepositoryMongo
 
@@ -45,7 +46,9 @@ class ChatManager:
         
         # Delete vector store directory
         try:
-            vector_dir = Path("data/vector_dbs/chats") / chat_id
+            #vector_dir = Path("data/vector_dbs/chats") / chat_id
+            vector_dir = settings.VECTOR_DB_DIR / "chats" / chat_id
+
             if vector_dir.exists():
                 shutil.rmtree(vector_dir)
         except Exception as e:
@@ -53,7 +56,8 @@ class ChatManager:
         
         # Delete uploads directory
         try:
-            upload_dir = Path("data/uploads/chats") / chat_id
+            upload_dir = settings.UPLOAD_DIR / "chats" / chat_id
+            #upload_dir = Path("data/uploads/chats") / chat_id
             if upload_dir.exists():
                 shutil.rmtree(upload_dir)
         except Exception as e:
