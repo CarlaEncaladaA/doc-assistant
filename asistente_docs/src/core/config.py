@@ -55,7 +55,7 @@ class Settings:
     # ====== NLP / AI ======
     EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
     CHUNK_SIZE: int = 1000  # ~1000 caracteres como pide el prompt
-    CHUNK_OVERLAP: int = 0   # ya no usamos overlap al chunkear manualmente
+    CHUNK_OVERLAP: int = 150   # ya no usamos overlap al chunkear manualmente
     LLM_TEMPERATURE: float = 0.1
     LLM_MAX_TOKENS: int = 500
     #LLM_TIMEOUT: float = 300.0  # 5 minutos
@@ -69,11 +69,15 @@ class Settings:
     # ======================================================
     # LÍMITES PARA COLECCIONES Y CARPETAS
     # ======================================================
-    MAX_PDFS_PER_CHAT: int = 10
+    MAX_PDFS_PER_CHAT = 50
+    FOLDER_TOP_DOCS = 20
+    FOLDER_TOP_CHUNKS = 40
+    #MAX_PDFS_PER_CHAT: int = 10
     MAX_CHUNKS_PER_CHAT: int = 10_000
-    MAX_PDFS_PER_FOLDER: int = 80
-    FOLDER_TOP_DOCS: int = 10      # n.º máx. de documentos candidatos por consulta
-    FOLDER_TOP_CHUNKS: int = 20    # n.º de chunks máx. para el LLM
+    #MAX_PDFS_PER_FOLDER: int = 80
+    #FOLDER_TOP_DOCS: int = 10      # n.º máx. de documentos candidatos por consulta
+    #FOLDER_TOP_CHUNKS: int = 20    # n.º de chunks máx. para el LLM
+    
     
     # ======================================================
     # FOLDER INGESTION - SECURE PATH CONFIG

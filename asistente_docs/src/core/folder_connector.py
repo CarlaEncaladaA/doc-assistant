@@ -343,11 +343,15 @@ class FolderConnector:
             returned_id, chunks = self.processor.process_pdf(pdf_path, doc_id=doc_id)
             chunks_count = len(chunks)
 
-            # Create vector store if manager available
+            # ✅ Create vector store if manager available
             if vector_store_manager:
-                if not vector_store_manager.document_exists(doc_id):
+                # Opción B: signature correcta
+                if not vector_store_manager.document_exists(session_id=chat_id, doc_id=doc_id):
                     vector_store_manager.create_vector_store(
-                        doc_id, chunks, pdf_path.name
+                        session_id=chat_id,
+                        doc_id=doc_id,
+                        chunks=chunks,
+                        filename=pdf_path.name,
                     )
 
             # Associate to chat

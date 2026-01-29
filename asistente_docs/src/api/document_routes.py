@@ -130,7 +130,7 @@ def query_chat_documents(chat_id: str, request: QueryRequest):
         # Ensure chat exists, create if not
         chat = chat_manager.get_chat(chat_id)
         if not chat:
-            chat_manager.create_chat("Nuevo chat")
+            chat_manager.create_chat("Nuevo chat", chat_id=chat_id)  # si tu método lo soporta
         
         # Save user message to chat
         print(f"Saving user message to chat {chat_id}: {request.question[:50]}...")
