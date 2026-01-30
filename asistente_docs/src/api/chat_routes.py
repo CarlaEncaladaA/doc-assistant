@@ -1,3 +1,5 @@
+#src/api/chat_routes.py
+
 """Chat management routes for CRUD operations."""
 from typing import Dict, Any
 

@@ -1,3 +1,5 @@
+//frontend-react/src/App.jsx
+
 import { useState, useEffect } from "react";
 import { Routes, Route, useNavigate, useParams, Navigate } from "react-router-dom";
 import Sidebar from "./components/layout/Sidebar";

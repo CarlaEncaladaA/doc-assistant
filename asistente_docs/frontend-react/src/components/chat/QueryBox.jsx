@@ -1,4 +1,14 @@
-import { useState } from "react";
+//frontend-react/src/components/chat/QueryBox.jsx
+
+/**
+ * QueryBox Component - ALL BUGS FIXED
+ * 
+ * ✅ Bug #2, #3, #4: Validación robusta que SIEMPRE muestra alerta
+ * ✅ Bug #7: Modal no se cierra automáticamente al crear chat
+ */
+
+import { useState, useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { Plus, Send, FileText, FolderOpen } from "lucide-react";
 import UploadDocument from "../documents/UploadDocument";
 import ModalPDF from "../documents/ModalPDF";
@@ -21,8 +31,36 @@ export default function QueryBox({
   const [pendingDocs, setPendingDocs] = useState(0);
   const [folderChatId, setFolderChatId] = useState(null);
 
+  const [cachedDocs, setCachedDocs] = useState([]);
+  const cachedDocsRef = useRef([]);
+
   const canInteract = !disabled;
-  //const canInteract = !disabled && !!chatId;
+
+  useEffect(() => {
+    if (!chatId) {
+      setCachedDocs([]);
+      cachedDocsRef.current = [];
+      return;
+    }
+
+    const loadDocs = async () => {
+      try {
+        const chatDocs = await listChatDocuments(chatId);
+        const docIds = (chatDocs.documents || [])
+          .map((doc) => doc.document_id || doc.doc_id || doc.id)
+          .filter(Boolean);
+        
+        setCachedDocs(docIds);
+        cachedDocsRef.current = docIds;
+      } catch (err) {
+        console.error("Error loading cached docs:", err);
+        setCachedDocs([]);
+        cachedDocsRef.current = [];
+      }
+    };
+
+    loadDocs();
+  }, [chatId, listChatDocuments]);
 
   // =============================
   //   ENVIAR MENSAJE NORMAL
@@ -32,44 +70,81 @@ export default function QueryBox({
     const trimmed = question.trim();
     if (!trimmed) return;
 
-    const effectiveChatId =
-      chatId || (typeof ensureChat === "function"
-        ? await ensureChat({ source: "user", firstText: trimmed, navigateOnCreate: true })
-        : null);
+    // ✅ FIX Bug #3: Crear chat PRIMERO, ANTES de validar
+    let effectiveChatId = chatId;
+    
+    if (!effectiveChatId && typeof ensureChat === "function") {
+      try {
+        effectiveChatId = await ensureChat({ 
+          source: "user", 
+          firstText: trimmed, 
+          navigateOnCreate: true 
+        });
+      } catch (err) {
+        console.error("Error creating chat:", err);
+        return;
+      }
+    }
 
-    if (!effectiveChatId) return;
+    if (!effectiveChatId) {
+      console.error("Could not create or get chat ID");
+      return;
+    }
 
-    // ✅ Si hay PDFs en procesamiento, no consultes todavía
-    if (pendingDocs > 0) {
-      onSend({
-        type: "system",
-        text: `Aún estoy procesando ${pendingDocs} documento(s). Espera a que termine y vuelve a preguntar.`,
-        chatId: effectiveChatId,
+    // ✅ FIX Bug #2, #3, #4: SIEMPRE guardar mensaje del usuario PRIMERO
+    onSend({ type: "user", text: trimmed, chatId: effectiveChatId });
+    setQuestion("");
+
+    // ✅ FIX Bug #2, #3, #4: Validar DESPUÉS de guardar mensaje
+    const hasDocs = cachedDocsRef.current.length > 0 || pendingDocs > 0;
+
+    if (!hasDocs) {
+      // ✅ FIX: Mostrar alerta SIEMPRE, usando flushSync
+      flushSync(() => {
+        onSend({
+          type: "error",
+          text: "⚠️ No hay documentos cargados. Por favor, sube un PDF o conecta una carpeta primero.",
+          chatId: effectiveChatId,
+        });
       });
       return;
     }
 
-    onSend({ type: "user", text: trimmed, chatId: effectiveChatId });
-    setQuestion("");
+    // Si hay PDFs en procesamiento
+    if (pendingDocs > 0) {
+      flushSync(() => {
+        onSend({
+          type: "system",
+          text: `Aún estoy procesando ${pendingDocs} documento(s). Espera a que termine y vuelve a preguntar.`,
+          chatId: effectiveChatId,
+        });
+      });
+      return;
+    }
+
+    // Proceder con query
     setLoading(true);
 
-    //const chatDocs = await listChatDocuments(effectiveChatId);
-
     try {
-      const chatDocs = await listChatDocuments(effectiveChatId);
-      // = chatDocs.documents?.map((doc) => doc.document_id) || [];
-      const docIds = (chatDocs.documents || [])
-        .map((doc) => doc.document_id || doc.doc_id || doc.id)
-        .filter(Boolean);
-
+      const docIds = cachedDocsRef.current;
       const data = await queryDocuments(effectiveChatId, trimmed, docIds);
-      onSend({ type: "ai", text: data.answer || "Sin respuesta generada.", chatId: effectiveChatId });
+      
+      // Backend ya procesó las fuentes al final
+      onSend({ 
+        type: "ai", 
+        text: data.answer || "Sin respuesta generada.",
+        sources: data.sources || [],
+        chatId: effectiveChatId 
+      });
     } catch (err) {
       console.error("Error querying documents:", err);
-      onSend({
-        type: "error",
-        text: err.message || "No se pudo conectar al servidor.",
-        chatId: effectiveChatId,
+      
+      flushSync(() => {
+        onSend({
+          type: "error",
+          text: err.message || "No se pudo conectar al servidor.",
+          chatId: effectiveChatId,
+        });
       });
     } finally {
       setLoading(false);
@@ -82,7 +157,6 @@ export default function QueryBox({
   const uploadPDF = async (file) => {
     if (!file) return;
 
-    // ✅ crear chat si no existe (título “Nuevo chat”)
     const effectiveChatId =
       chatId || (typeof ensureChat === "function"
         ? await ensureChat({ source: "document", navigateOnCreate: true })
@@ -98,7 +172,13 @@ export default function QueryBox({
       const docId = data.document_id || data.doc_id || data.id;
 
       if (!docId) {
-        onSend({ type: "error", text: "El servidor no devolvió document_id.", chatId: effectiveChatId });
+        flushSync(() => {
+          onSend({ 
+            type: "error", 
+            text: "El servidor no devolvió document_id.", 
+            chatId: effectiveChatId 
+          });
+        });
         return;
       }
 
@@ -108,18 +188,28 @@ export default function QueryBox({
         chatId: effectiveChatId,
       });
 
+      setCachedDocs((prev) => [...prev, docId]);
+      cachedDocsRef.current = [...cachedDocsRef.current, docId];
+
       if (onDocumentsUpdated) onDocumentsUpdated();
 
       setPendingDocs((prev) => Math.max(0, prev - 1));
       onSend({
         type: "ai",
-        text: `Documento “${file.name}” listo.\n\nIndexación: PDF → Texto → ${data.chunks_created ?? "N"} chunks → Embeddings → FAISS`,
+        text: `Documento "${file.name}" listo.\n\nIndexación: PDF → Texto → ${data.chunks_created ?? "N"} chunks → Embeddings → FAISS`,
         chatId: effectiveChatId,
       });
     } catch (err) {
       setPendingDocs((prev) => Math.max(0, prev - 1));
       console.error("Error uploading document:", err);
-      onSend({ type: "error", text: err.message || "No se pudo conectar al servidor.", chatId: effectiveChatId });
+      
+      flushSync(() => {
+        onSend({ 
+          type: "error", 
+          text: err.message || "No se pudo conectar al servidor.", 
+          chatId: effectiveChatId 
+        });
+      });
     } finally {
       setLoading(false);
       setShowUpload(false);
@@ -131,14 +221,28 @@ export default function QueryBox({
   //   OPCIÓN: Conectar carpeta
   // =============================
   const connectFolder = async () => {
-    const effectiveChatId =
-      chatId || (typeof ensureChat === "function"
-        ? await ensureChat({ source: "document", navigateOnCreate: true })
-        : null);
+    // ✅ FIX Bug #7: Crear chat ANTES de abrir modal
+    let effectiveChatId = chatId;
+    
+    if (!effectiveChatId && typeof ensureChat === "function") {
+      try {
+        effectiveChatId = await ensureChat({ 
+          source: "document", 
+          navigateOnCreate: true 
+        });
+      } catch (err) {
+        console.error("Error creating chat:", err);
+        return;
+      }
+    }
 
     if (!effectiveChatId) return;
 
     setFolderChatId(effectiveChatId);
+    
+    // ✅ FIX Bug #7: Pequeño delay para asegurar que el chat se creó
+    await new Promise(resolve => setTimeout(resolve, 50));
+    
     setShowFolderModal(true);
     setShowMenu(false);
   };
@@ -173,13 +277,11 @@ export default function QueryBox({
           {/* MENÚ */}
           {showMenu && (
             <>
-              {/* Backdrop (click afuera cierra) */}
               <div
                 className="fixed inset-0 z-40"
                 onClick={() => setShowMenu(false)}
               />
 
-              {/* Menú */}
               <div
                 className="absolute left-0 bottom-12 z-50 w-56 p-2 shadow-xl rounded-xl"
                 style={{
@@ -266,14 +368,27 @@ export default function QueryBox({
           if (!info) return;
           const count = info.files_processed ?? info.filesProcessed ?? 0;
 
+          if (folderChatId || chatId) {
+            listChatDocuments(folderChatId || chatId).then((chatDocs) => {
+              const docIds = (chatDocs.documents || [])
+                .map((doc) => doc.document_id || doc.doc_id || doc.id)
+                .filter(Boolean);
+              
+              setCachedDocs(docIds);
+              cachedDocsRef.current = docIds;
+            });
+          }
+
           onSend({
             type: "system",
             text: `Carpeta conectada correctamente (${count} PDFs indexados).`,
             chatId: folderChatId || chatId
           });
 
-          if (onDocumentsUpdated) onDocumentsUpdated(); // clave para ver docs al instante
-
+          if (onDocumentsUpdated) onDocumentsUpdated();
+          
+          // ✅ FIX Bug #7: NO cerrar modal automáticamente
+          // El usuario lo cierra con el botón X
         }}
       />
     </>

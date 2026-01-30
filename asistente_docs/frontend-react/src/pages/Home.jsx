@@ -1,6 +1,15 @@
-/* eslint-disable react-hooks/set-state-in-effect */
-// src/pages/Home.jsx
+/* eslint-disable react-hooks/exhaustive-deps */
+// frontend-react/src/pages/Home.jsx
+
+/**
+ * Home Component - ALL BUGS FIXED
+ * 
+ * ✅ Bug #1: Recupera y muestra sources guardadas en MongoDB
+ * ✅ Bug #2, #3, #4: Mejor manejo de mensajes sin docs
+ */
+
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import ChatMessage from "../components/chat/ChatMessage";
 import QueryBox from "../components/chat/QueryBox";
 import TypingIndicator from "../components/chat/TypingIndicator";
@@ -25,15 +34,14 @@ export default function Home({
     const [chatDocuments, setChatDocuments] = useState([]);
     const [showDocsModal, setShowDocsModal] = useState(false);
 
+    const effectiveChatId = chatId || initialChatId || null;
+
     const messagesEndRef = useRef(null);
     const creatingRef = useRef(null);
+    const hasInteractedRef = useRef(false);
 
-    // ✅ token para evitar race conditions (cargas cruzadas al cambiar de chat)
     const loadSeqRef = useRef(0);
 
-    // ───────────────────────────────────────────────
-    // Scroll automático al final del chat
-    // ───────────────────────────────────────────────
     useEffect(() => {
         if (!autoScroll) return;
         if (messagesEndRef.current) {
@@ -49,9 +57,8 @@ export default function Home({
     };
 
 
-    // source: "user" | "document"
     const ensureChat = async ({ source, firstText, navigateOnCreate = false } = {}) => {
-        if (chatId) return chatId;
+        if (chatId || initialChatId) return chatId || initialChatId;
 
         if (creatingRef.current) return creatingRef.current;
 
@@ -72,10 +79,14 @@ export default function Home({
 
             setChatId(newId);
 
-            // para que Sidebar lo vea
+            flushSync(() => {
+                if (onChatUpdated) onChatUpdated();
+            });
+
+            await new Promise(resolve => setTimeout(resolve, 100));
+            
             if (onChatUpdated) onChatUpdated();
 
-            // opcional: navegar (mejor solo si el primer evento fue "user")
             if (navigateOnCreate && onChatCreated) onChatCreated(newId);
 
             return newId;
@@ -87,51 +98,59 @@ export default function Home({
         return creatingRef.current;
     };
 
-    // ───────────────────────────────────────────────
-    // Cargar un chat existente desde backend
-    // ───────────────────────────────────────────────
     const loadExistingChat = async (id, seq) => {
         try {
         const res = await fetch(`${API_BASE}/chats/${id}`);
         if (!res.ok) {
             console.error("No se pudo cargar el chat:", res.status, res.statusText);
-            // Show error message to user
-            setMessages([{
-                type: "error",
-                text: `Error al cargar el chat (HTTP ${res.status}). Es posible que el chat no exista o haya un problema de conexión.`
-            }]);
+            
+            flushSync(() => {
+                setMessages([{
+                    type: "error",
+                    text: `Error al cargar el chat (HTTP ${res.status}). Es posible que el chat no exista o haya un problema de conexión.`
+                }]);
+            });
+            
+            hasInteractedRef.current = true;
             setIsCreatingChat(false);
             return;
         }
 
         const chat = await res.json();
 
-        // ✅ si este fetch llegó tarde, ignorarlo
         if (loadSeqRef.current !== seq) return;
 
         setChatId(chat.id);
         setIsCreatingChat(false);
 
-        // Process messages to split user messages with ai_text into separate messages
+        // ✅ FIX Bug #1: Procesar mensajes y recuperar sources guardadas
         const processedMessages = [];
         (chat.messages || []).forEach(msg => {
-            processedMessages.push({ type: msg.type, text: msg.text });
+            // Mensaje del usuario
+            processedMessages.push({ 
+                type: msg.type, 
+                text: msg.text 
+            });
+            
+            // Respuesta del AI con sources (si existen)
             if (msg.ai_text) {
-                processedMessages.push({ type: "ai", text: msg.ai_text });
+                processedMessages.push({ 
+                    type: "ai", 
+                    text: msg.ai_text,
+                    sources: msg.sources || []  // ✅ Recuperar sources de MongoDB
+                });
             }
         });
 
-        setMessages(processedMessages);
+        setMessages((prev) => {
+            if (prev && prev.length > 0) {
+                return [...processedMessages, ...prev];
+            }
+            return processedMessages;
+        });
 
-        // If this is a new chat with no messages, add a welcome message
-        /*if (!chat.messages || chat.messages.length === 0) {
-            setMessages([{
-                type: "ai",
-                text: "¡Hola! Pregunta sobre tus PDFs o conecta una carpeta para analizarlos."
-            }]);
-        }*/
+        hasInteractedRef.current = hasInteractedRef.current || processedMessages.length > 0;
 
-        // ✅ CLAVE: cargar documentos desde el endpoint dedicado
         try {
             const docsRes = await fetch(`${API_BASE}/chats/${chat.id}/documents`);
             if (docsRes.ok) {
@@ -149,9 +168,6 @@ export default function Home({
         }
     };
 
-    // ───────────────────────────────────────────────
-    // Crear un nuevo chat localmente (solo en frontend)
-    // ───────────────────────────────────────────────
     const createNewChat = async () => {
         const newId = crypto.randomUUID();
         setChatId(newId);
@@ -164,104 +180,105 @@ export default function Home({
         return newId;
     };
 
-    // ───────────────────────────────────────────────
-    // Inicialización del chat (cargar existente o esperar primer mensaje)
-    // ───────────────────────────────────────────────
     useEffect(() => {
         const seq = ++loadSeqRef.current;
 
         setMessages([]);
-        setChatId(null);
-        setIsCreatingChat(false);
         setIsTyping(false);
         setChatDocuments([]);
+        creatingRef.current = null;
+
+        hasInteractedRef.current = false;
 
         const init = async () => {
-        if (initialChatId) {
-            await loadExistingChat(initialChatId, seq);
-        }
-        // No crear chat automáticamente - solo cuando se envíe el primer mensaje
+            if (initialChatId) {
+                setChatId(initialChatId);
+                await loadExistingChat(initialChatId, seq);
+            } else {
+                setChatId(null);
+            }
         };
 
         init();
     }, [initialChatId]);
 
-    // ───────────────────────────────────────────────
-    // Manejo de mensajes en memoria
-    // ───────────────────────────────────────────────
-    const addMessage = (type, text) => {
-        setMessages((prev) => [...prev, { type, text }]);
+    const addMessage = (type, text, { triggerChatUpdated = false, sources = null } = {}) => {
+        setMessages((prev) => {
+            const next = [...prev, { type, text, sources }];
+
+            if (!hasInteractedRef.current && triggerChatUpdated) {
+                hasInteractedRef.current = true;
+                flushSync(() => {
+                    if (onChatUpdated) onChatUpdated();
+                });
+                setTimeout(() => {
+                    if (onChatUpdated) onChatUpdated();
+                }, 100);
+            }
+
+            return next;
+        });
     };
 
-    // ───────────────────────────────────────────────
-    // Manejo de preguntas de usuario / respuestas IA
-    // ───────────────────────────────────────────────
     const handleUserQuestion = async (payload) => {
-        // Si no hay chatId, crear uno primero
-        //let currentChatId = chatId;
-        //if (!currentChatId) {
-            //currentChatId = await createNewChat();
-            //if (!currentChatId) return;
-        //}
-
-        // Nuevo flujo -> payload es un objeto { type, text }
         if (!payload || typeof payload !== "object" || !("type" in payload)) return;
 
-        // si QueryBox te manda chatId efectivo, úsalo
         if (payload.chatId && payload.chatId !== chatId) {
             setChatId(payload.chatId);
         }
 
-        const { type, text } = payload;
-        const isFirstInteraction = messages.length === 0;
+        const { type, text, sources } = payload;
+
+        const firstInteraction = !hasInteractedRef.current;
 
         switch (type) {
             case "user":
-                addMessage("user", text);
+                addMessage("user", text, { triggerChatUpdated: firstInteraction });
                 setIsTyping(true);
-                if (isFirstInteraction && onChatUpdated) onChatUpdated();
                 break;
 
             case "document":
-                addMessage("document", text);
-                if (isFirstInteraction && onChatUpdated) onChatUpdated();
+                addMessage("document", text, { triggerChatUpdated: firstInteraction });
                 break;
 
             case "ai":
                 setMessages((prev) => {
                     const last = prev[prev.length - 1];
                     const nextText = text || "Sin respuesta";
+
                     if (last && last.type === "ai") {
-                        return [...prev.slice(0, -1), { ...last, text: nextText }];
+                        return [...prev.slice(0, -1), { ...last, text: nextText, sources }];
                     }
-                    return [...prev, { type: "ai", text: nextText }];
+                    return [...prev, { type: "ai", text: nextText, sources }];
                 });
                 if (!payload.streaming) setIsTyping(false);
                 break;
 
             case "error":
             case "system":
-                addMessage(type === "system" ? "ai" : type, text);
+                flushSync(() => {
+                    addMessage(type === "system" ? "ai" : type, text, { 
+                        triggerChatUpdated: firstInteraction 
+                    });
+                });
                 setIsTyping(false);
-                if (isFirstInteraction && onChatUpdated) onChatUpdated();
                 break;
 
             default:
-                addMessage(payload.type || "system", text ?? "");
+                addMessage(payload.type || "system", text ?? "", { 
+                    triggerChatUpdated: firstInteraction,
+                    sources
+                });
                 setIsTyping(false);
                 break;
         }
     };
 
-    // ───────────────────────────────────────────────
-    // Refrescar documentos asociados al chat
-    // ───────────────────────────────────────────────
     const refreshDocuments = async () => {
-        if (!chatId) return;
+        if (!effectiveChatId) return;
 
         try {
-            // ✅ Use the dedicated endpoint for chat documents
-            const res = await fetch(`${API_BASE}/chats/${chatId}/documents`);
+            const res = await fetch(`${API_BASE}/chats/${effectiveChatId}/documents`);
             if (!res.ok) return;
 
             const data = await res.json();
@@ -271,9 +288,6 @@ export default function Home({
         }
     };
 
-    // ───────────────────────────────────────────────
-    // Render
-    // ───────────────────────────────────────────────
     return (
         <div className="flex flex-col w-full h-full">
             <header className="px-6 pt-6 pb-4 border-b border-[var(--border-soft)] flex items-center justify-between">
@@ -298,7 +312,12 @@ export default function Home({
             <main className="flex-1 px-6 py-4 overflow-y-auto">
                 <ChatTransitionWrapper>
                     {messages.map((m, idx) => (
-                        <ChatMessage key={idx} type={m.type} text={m.text} />
+                        <ChatMessage 
+                            key={idx} 
+                            type={m.type} 
+                            text={m.text}
+                            sources={m.sources}
+                        />
                     ))}
 
                     {isTyping && <TypingIndicator />}
@@ -310,11 +329,10 @@ export default function Home({
             <footer className="px-6 pb-6 pt-3 border-t border-[var(--border-soft)]">
                 <QueryBox
                     onSend={handleUserQuestion}
-                    chatId={chatId}
+                    chatId={effectiveChatId}
                     disabled={isCreatingChat}
                     onDocumentsUpdated={refreshDocuments}
                     ensureChat={ensureChat}
-                    //docIds={chatDocuments.map(d => d.id)}
                 />
             </footer>
 

@@ -1,3 +1,5 @@
+// frontend-react/src/hooks/useApi.js
+
 import { useCallback } from 'react';
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -117,35 +119,6 @@ export const useApi = () => {
     return apiRequest('/documents');
   }, []);
 
-  // Workspace operations (if they exist in the API)
-  const listWorkspaces = useCallback(async () => {
-    return apiRequest('/workspaces');
-  }, []);
-
-  const createWorkspace = useCallback(async (data) => {
-    return apiRequest('/workspaces', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }, []);
-
-  const getWorkspace = useCallback(async (workspaceId) => {
-    return apiRequest(`/workspaces/${workspaceId}`);
-  }, []);
-
-  const updateWorkspace = useCallback(async (workspaceId, data) => {
-    return apiRequest(`/workspaces/${workspaceId}`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    });
-  }, []);
-
-  const deleteWorkspace = useCallback(async (workspaceId) => {
-    return apiRequest(`/workspaces/${workspaceId}`, {
-      method: 'DELETE',
-    });
-  }, []);
-
   // Folder connection
   const connectFolder = useCallback(async (chatId, folderPath) => {
     return apiRequest(`/chats/${chatId}/connect-folder`, {
@@ -180,12 +153,6 @@ export const useApi = () => {
     deleteDocument,
     // General
     listAllDocuments,
-    // Workspaces
-    listWorkspaces,
-    createWorkspace,
-    getWorkspace,
-    updateWorkspace,
-    deleteWorkspace,
     // Other
     connectFolder,
     uploadFile,

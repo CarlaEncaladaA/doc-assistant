@@ -1,4 +1,14 @@
-export default function ChatMessage({ type, text }) {
+//frontend-react/src/components/chat/ChatMessage.jsx
+
+/**
+ * ChatMessage Component - FIXED VERSION
+ * 
+ * ✅ Bug #5: Separa respuesta de fuentes, muestra fuentes al final tipo Perplexity
+ */
+
+import SourcesCitation from "./SourcesCitation";
+
+export default function ChatMessage({ type, text, sources }) {
     const isUser = type === "user";
     const isDocument = type === "document";
     const isError = type === "error";
@@ -60,7 +70,7 @@ export default function ChatMessage({ type, text }) {
                         boxShadow: "var(--shadow-soft)",
                     }}
                 >
-                    ❌ {text}
+                    {text}
                 </div>
             </div>
         );
@@ -75,18 +85,45 @@ export default function ChatMessage({ type, text }) {
 
         const isWelcome = text === welcomeText;
 
+        // ✅ FIX Bug #5: Separar texto de fuentes
+        // Si el texto tiene la sección "---\n**Fuentes:**\n", quitarla
+        let mainText = text;
+        let extractedSources = sources || [];
+
+        // Detectar si el backend incluyó fuentes en el texto
+        const sourcesMarker = "\n\n---\n**Fuentes:**\n";
+        if (text.includes(sourcesMarker)) {
+            const parts = text.split(sourcesMarker);
+            mainText = parts[0].trim();
+            
+            // Extraer fuentes del texto si no vienen en prop
+            if (!extractedSources.length && parts[1]) {
+                extractedSources = parts[1]
+                    .split("\n")
+                    .filter(line => line.trim() && /^\d+\./.test(line.trim()))
+                    .map(line => line.replace(/^\d+\.\s*/, "").trim());
+            }
+        }
+
         return (
             <div className={`flex mb-6 px-4 ${isWelcome ? "justify-center" : "justify-start"}`}>
-            <p
-                className={`leading-relaxed max-w-[75%] ${isWelcome ? "text-center" : ""}`}
-                style={{
-                color: "var(--ai-text)",
-                lineHeight: "1.55",
-                fontSize: "0.97rem",
-                }}
-            >
-                {text}
-            </p>
+                <div className={`max-w-[75%] ${isWelcome ? "text-center" : ""}`}>
+                    <p
+                        className="leading-relaxed whitespace-pre-wrap"
+                        style={{
+                            color: "var(--ai-text)",
+                            lineHeight: "1.55",
+                            fontSize: "0.97rem",
+                        }}
+                    >
+                        {mainText}
+                    </p>
+                    
+                    {/* ✅ FIX Bug #5: Mostrar fuentes al final con componente dedicado */}
+                    {!isWelcome && extractedSources.length > 0 && (
+                        <SourcesCitation sources={extractedSources} />
+                    )}
+                </div>
             </div>
         );
     }

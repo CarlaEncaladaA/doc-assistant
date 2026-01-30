@@ -1,10 +1,9 @@
 # src/core/chat_manager.py
 """
 Orquesta el acceso al repositorio de chats (Mongo)
-- Crear / listar / obtener / eliminar chats
-- Registrar mensajes
-- Asociar documentos a un chat
-- Eliminar un documento de todos los chats
+
+✅ FIXED BUGS:
+- Bug #1: Ahora pasa 'sources' al repositorio para guardarlas
 """
 
 from typing import Dict, Any, List, Optional
@@ -20,15 +19,9 @@ class ChatManager:
     def __init__(self) -> None:
         self.repo: ChatRepositoryMongo = ChatRepositoryMongo()
 
-    # --------------------------------------------------
-    # Utils
-    # --------------------------------------------------
     def _now_iso_utc(self) -> str:
         return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
-    # --------------------------------------------------
-    # Chats
-    # --------------------------------------------------
     def create_chat(self, title: str = "Nuevo chat") -> str:
         return self.repo.create_chat(title)
 
@@ -39,25 +32,19 @@ class ChatManager:
         return self.repo.list_chats()
 
     def delete_chat(self, chat_id: str) -> bool:
-        # Delete from MongoDB
         deleted = self.repo.delete_chat(chat_id)
         if not deleted:
             return False
         
-        # Delete vector store directory
         try:
-            #vector_dir = Path("data/vector_dbs/chats") / chat_id
             vector_dir = settings.VECTOR_DB_DIR / "chats" / chat_id
-
             if vector_dir.exists():
                 shutil.rmtree(vector_dir)
         except Exception as e:
             print(f"Warning: Failed to delete vector directory for {chat_id}: {e}")
         
-        # Delete uploads directory
         try:
             upload_dir = settings.UPLOAD_DIR / "chats" / chat_id
-            #upload_dir = Path("data/uploads/chats") / chat_id
             if upload_dir.exists():
                 shutil.rmtree(upload_dir)
         except Exception as e:
@@ -70,9 +57,6 @@ class ChatManager:
         if title:
             self.repo.update_chat_title(chat_id, title)
 
-    # --------------------------------------------------
-    # Mensajes
-    # --------------------------------------------------
     def add_message(self, chat_id: str, message: Dict[str, Any]) -> None:
         print(f"ChatManager.add_message called for chat {chat_id}, type: {message.get('type')}")
         chat = self.get_chat(chat_id) or {}
@@ -101,14 +85,14 @@ class ChatManager:
 
         self.repo.update_chat_title(chat_id, title)
 
-    def update_last_message(self, chat_id: str, ai_text: str) -> None:
+    def update_last_message(self, chat_id: str, ai_text: str, sources: List[str] = None) -> None:
+        """
+        ✅ FIX Bug #1: Ahora acepta 'sources' y las pasa al repositorio
+        """
         print(f"ChatManager.update_last_message called for chat {chat_id}")
-        self.repo.update_last_message(chat_id, ai_text)
+        self.repo.update_last_message(chat_id, ai_text, sources)
         print("Last message updated in repository")
 
-    # --------------------------------------------------
-    # Documentos asociados
-    # --------------------------------------------------
     def attach_document_to_chat(
         self,
         chat_id: str,
@@ -127,18 +111,12 @@ class ChatManager:
     def get_documents_for_chat(self, chat_id: str) -> List[str]:
         return self.repo.get_documents_for_chat(chat_id)
 
-    # --------------------------------------------------
-    # Carpeta asociada al chat
-    # --------------------------------------------------
     def set_chat_folder(self, chat_id: str, folder_id: str) -> bool:
         return self.repo.set_chat_folder(chat_id, folder_id)
 
     def get_chat_folder(self, chat_id: str) -> Optional[str]:
         return self.repo.get_chat_folder(chat_id)
 
-    # --------------------------------------------------
-    # Eliminar documentos de todos los chats
-    # --------------------------------------------------
     def remove_document_from_all_chats(self, doc_id: str) -> None:
         for chat in self.list_chats():
             if cid := chat.get("id"):
