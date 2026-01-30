@@ -85,7 +85,7 @@ export default function QueryBox({
     // ✅ crear chat si no existe (título “Nuevo chat”)
     const effectiveChatId =
       chatId || (typeof ensureChat === "function"
-        ? await ensureChat({ source: "document", navigateOnCreate: false })
+        ? await ensureChat({ source: "document", navigateOnCreate: true })
         : null);
 
     if (!effectiveChatId) return;
@@ -133,7 +133,7 @@ export default function QueryBox({
   const connectFolder = async () => {
     const effectiveChatId =
       chatId || (typeof ensureChat === "function"
-        ? await ensureChat({ source: "document", navigateOnCreate: false })
+        ? await ensureChat({ source: "document", navigateOnCreate: true })
         : null);
 
     if (!effectiveChatId) return;

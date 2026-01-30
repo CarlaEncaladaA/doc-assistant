@@ -33,7 +33,7 @@ export default function Sidebar({
         try {
         setLoadingChats(true);
         setError(null);
-        const res = await fetch(`${API_BASE}/chats`);
+        const res = await fetch(`${API_BASE}/chats`, { cache: "no-store" });
         if (!res.ok) {
             throw new Error("No se pudo cargar la lista de chats");
         }

@@ -90,6 +90,11 @@ class ChatRepositoryMongo:
             "folder_path": None,
         }
         self.col.insert_one(doc)
+
+        # ✅ FIX: hazlo visible inmediatamente en el historial
+        # (esto además hace $unset de draft_expires_at dentro de activate_chat)
+        self.activate_chat(chat_id)
+
         return chat_id
 
     def list_chats(self) -> List[Dict[str, Any]]:
