@@ -111,6 +111,18 @@ class Settings:
     SESSION_COOKIE_NAME: str = "session_id"
     SESSION_MAX_AGE_HOURS: int = 24
 
+    VECTOR_CACHE_SIZE: int = 100        # Máximo de vector stores en cache
+    VECTOR_CACHE_TTL: int = 1800        # TTL del cache en segundos (30 min)
+    
+    # Workers para paralelización
+    MAX_PDF_WORKERS: int = 3            # PDFs procesados en paralelo
+    MAX_RETRIEVER_WORKERS: int = 4      # Threads para cargar vector stores
+    
+    # Ya existentes (verificar que estén presentes)
+    FOLDER_TOP_DOCS: int = 10           # Ya deberías tenerlo
+    FOLDER_TOP_CHUNKS: int = 20         # Ya deberías tenerlo
+    UPLOAD_DIR: Path = Path("./uploads")  # Ya deberías tenerlo
+
     @classmethod
     def create_directories(cls) -> None:
         for dir_path in [
