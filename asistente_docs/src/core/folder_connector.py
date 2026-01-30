@@ -247,12 +247,12 @@ class FolderConnector:
             )
             return response
 
-        if len(pdf_files) > settings.MAX_PDFS_PER_FOLDER:
+        if len(pdf_files) > settings.MAX_PDFS_PER_CHAT:
             response.errors.append(
                 {
                     "file": relative_folder,
                     "error": f"Folder contains {len(pdf_files)} PDFs, "
-                    f"maximum allowed is {settings.MAX_PDFS_PER_FOLDER}",
+                    f"maximum allowed is {settings.MAX_PDFS_PER_CHAT}",
                 }
             )
             return response

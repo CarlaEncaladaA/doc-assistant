@@ -1,2 +1,12 @@
 asistente_docs/frontend-react.zip
 asistente_docs/src.zip
+
+# Python
+.venv/
+_pycache_/
+*.pyc
+
+# Node
+node_modules/
+dist/
+build/
