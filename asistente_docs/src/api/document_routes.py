@@ -45,6 +45,7 @@ DOC_STATUS: Dict[str, Dict[str, Dict[str, Any]]] = {}
 def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     """
     Extrae citas inline [FUENTE: ...] del texto y las mueve al final.
+    Solo muestra las fuentes que realmente fueron citadas en la respuesta.
     
     Entrada:  "Texto con [FUENTE: doc.pdf] información."
     Salida:   "Texto con información.\n\n---\nFuentes:\n1. doc.pdf"
@@ -52,7 +53,7 @@ def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     # Patrón para detectar [FUENTE: archivo.pdf]
     source_pattern = r'\[FUENTE:\s*([^\]]+)\]'
     
-    # Extraer todas las fuentes mencionadas en el texto
+    # Extraer todas las fuentes mencionadas INLINE en el texto
     inline_sources = re.findall(source_pattern, answer)
     
     # Eliminar las citas inline del texto
@@ -60,17 +61,41 @@ def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     
     # Limpiar espacios extra
     clean_answer = re.sub(r'\s+', ' ', clean_answer).strip()
+    clean_answer = re.sub(r' ([.,;:!?])', r'\1', clean_answer)  # Fix espacios antes de puntuación
     
-    # Combinar fuentes inline con las del parámetro
-    all_sources = list(dict.fromkeys(inline_sources + (sources or [])))  # Remove duplicates, preserve order
+    # ✅ FIX: Solo usar fuentes que realmente se citaron
+    # Si hay fuentes inline, usar solo esas (fueron citadas explícitamente)
+    # Si no hay inline pero hay sources del retriever, usar solo las que el modelo mencionó
+    if inline_sources:
+        # Usar solo las citadas inline, sin duplicados
+        actual_sources = list(dict.fromkeys(inline_sources))
+    elif sources:
+        # Filtrar: solo incluir fuentes del retriever que se mencionan en la respuesta
+        actual_sources = []
+        answer_lower = clean_answer.lower()
+        for src in sources:
+            # Verificar si el nombre del archivo (o parte de él) aparece en la respuesta
+            src_name = src.lower().replace('.pdf', '').replace('_', ' ')
+            # Tomar las primeras palabras significativas del nombre
+            src_words = [w for w in src_name.split() if len(w) > 3][:3]
+            
+            # Si alguna palabra significativa del nombre aparece en la respuesta, incluir
+            if any(word in answer_lower for word in src_words if word):
+                actual_sources.append(src)
+        
+        # Si no encontramos coincidencias pero hay sources, mostrar las primeras 3 max
+        if not actual_sources and sources:
+            actual_sources = sources[:3]  # Limitar a 3 fuentes relevantes
+    else:
+        actual_sources = []
     
     # Si no hay fuentes, retornar texto limpio
-    if not all_sources:
+    if not actual_sources:
         return clean_answer
     
     # Construir bloque de fuentes al final
     sources_block = "\n\n---\n**Fuentes:**\n"
-    for idx, source in enumerate(all_sources, 1):
+    for idx, source in enumerate(actual_sources, 1):
         # Limpiar nombre de archivo
         clean_source = source.strip()
         sources_block += f"{idx}. {clean_source}\n"

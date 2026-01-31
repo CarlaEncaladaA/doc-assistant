@@ -4,9 +4,91 @@
  * ChatMessage Component - FIXED VERSION
  * 
  * ✅ Bug #5: Separa respuesta de fuentes, muestra fuentes al final tipo Perplexity
+ * ✅ Renderiza markdown básico (negritas, listas)
  */
 
 import SourcesCitation from "./SourcesCitation";
+
+/**
+ * Renderiza texto con markdown básico (negritas y listas)
+ */
+function FormattedText({ text }) {
+    if (!text) return null;
+    
+    // Dividir por párrafos (doble salto de línea)
+    const paragraphs = text.split(/\n\n+/);
+    
+    return (
+        <>
+            {paragraphs.map((para, pIdx) => {
+                const trimmed = para.trim();
+                if (!trimmed) return null;
+                
+                // Detectar si es una lista (líneas que empiezan con -, •, o números)
+                const lines = trimmed.split('\n');
+                const isListBlock = lines.every(line => 
+                    /^(\s*[-•*]\s+|\s*\d+\.\s+)/.test(line) || !line.trim()
+                );
+                
+                if (isListBlock) {
+                    return (
+                        <ul key={pIdx} className="list-disc list-inside my-2 space-y-1">
+                            {lines.map((line, lIdx) => {
+                                const content = line.replace(/^(\s*[-•*]\s+|\s*\d+\.\s+)/, '').trim();
+                                if (!content) return null;
+                                return (
+                                    <li key={lIdx}>
+                                        <RenderBold text={content} />
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    );
+                }
+                
+                // Párrafo normal con soporte para negritas
+                return (
+                    <p key={pIdx} className="mb-3">
+                        <RenderBold text={trimmed} />
+                    </p>
+                );
+            })}
+        </>
+    );
+}
+
+/**
+ * Renderiza texto con negritas (**texto** → <strong>texto</strong>)
+ */
+function RenderBold({ text }) {
+    if (!text) return null;
+    
+    // Patrón para detectar **texto** o __texto__
+    const parts = text.split(/(\*\*[^*]+\*\*|__[^_]+__)/g);
+    
+    return (
+        <>
+            {parts.map((part, idx) => {
+                // Si es un patrón de negrita
+                if (/^\*\*[^*]+\*\*$/.test(part)) {
+                    const content = part.slice(2, -2);
+                    return <strong key={idx} className="font-semibold">{content}</strong>;
+                }
+                if (/^__[^_]+__$/.test(part)) {
+                    const content = part.slice(2, -2);
+                    return <strong key={idx} className="font-semibold">{content}</strong>;
+                }
+                // Texto normal - preservar saltos de línea dentro del párrafo
+                return part.split('\n').map((line, lineIdx, arr) => (
+                    <span key={`${idx}-${lineIdx}`}>
+                        {line}
+                        {lineIdx < arr.length - 1 && <br />}
+                    </span>
+                ));
+            })}
+        </>
+    );
+}
 
 export default function ChatMessage({ type, text, sources }) {
     const isUser = type === "user";
@@ -107,17 +189,19 @@ export default function ChatMessage({ type, text, sources }) {
 
         return (
             <div className={`flex mb-6 px-4 ${isWelcome ? "justify-center" : "justify-start"}`}>
-                <div className={`max-w-[75%] ${isWelcome ? "text-center" : ""}`}>
-                    <p
-                        className="leading-relaxed whitespace-pre-wrap"
-                        style={{
-                            color: "var(--ai-text)",
-                            lineHeight: "1.55",
-                            fontSize: "0.97rem",
-                        }}
-                    >
-                        {mainText}
-                    </p>
+                <div 
+                    className={`max-w-[75%] ${isWelcome ? "text-center" : ""}`}
+                    style={{
+                        color: "var(--ai-text)",
+                        lineHeight: "1.55",
+                        fontSize: "0.97rem",
+                    }}
+                >
+                    {isWelcome ? (
+                        <p className="leading-relaxed">{mainText}</p>
+                    ) : (
+                        <FormattedText text={mainText} />
+                    )}
                     
                     {/* ✅ FIX Bug #5: Mostrar fuentes al final con componente dedicado */}
                     {!isWelcome && extractedSources.length > 0 && (

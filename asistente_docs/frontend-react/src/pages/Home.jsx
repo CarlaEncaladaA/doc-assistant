@@ -77,17 +77,22 @@ export default function Home({
             const data = await res.json();
             const newId = data.chat_id || data.id;
 
-            setChatId(newId);
-
+            // Establecer chatId
             flushSync(() => {
-                if (onChatUpdated) onChatUpdated();
+                setChatId(newId);
             });
 
-            await new Promise(resolve => setTimeout(resolve, 100));
+            // Notificar que el sidebar debe actualizarse
+            if (onChatUpdated) onChatUpdated();
+
+            await new Promise(resolve => setTimeout(resolve, 50));
             
             if (onChatUpdated) onChatUpdated();
 
-            if (navigateOnCreate && onChatCreated) onChatCreated(newId);
+            // Solo navegar si navigateOnCreate es true
+            if (navigateOnCreate && onChatCreated) {
+                onChatCreated(newId);
+            }
 
             return newId;
         })().finally(() => {
@@ -180,15 +185,24 @@ export default function Home({
         return newId;
     };
 
+    // ✅ FIX Bug A: Usar ref para rastrear mensajes pendientes que no deben perderse
+    const pendingMessagesRef = useRef([]);
+    
     useEffect(() => {
         const seq = ++loadSeqRef.current;
 
-        setMessages([]);
+        // ✅ FIX Bug A: NO resetear si hay mensajes pendientes para este chat
+        const hasPendingForThisChat = pendingMessagesRef.current.length > 0;
+        
+        if (!hasPendingForThisChat) {
+            setMessages([]);
+        }
+        
         setIsTyping(false);
         setChatDocuments([]);
         creatingRef.current = null;
 
-        hasInteractedRef.current = false;
+        hasInteractedRef.current = hasPendingForThisChat;
 
         const init = async () => {
             if (initialChatId) {
@@ -200,6 +214,9 @@ export default function Home({
         };
 
         init();
+        
+        // Limpiar mensajes pendientes después de cargar
+        pendingMessagesRef.current = [];
     }, [initialChatId]);
 
     const addMessage = (type, text, { triggerChatUpdated = false, sources = null } = {}) => {
@@ -223,7 +240,12 @@ export default function Home({
     const handleUserQuestion = async (payload) => {
         if (!payload || typeof payload !== "object" || !("type" in payload)) return;
 
-        if (payload.chatId && payload.chatId !== chatId) {
+        // ✅ FIX Bug A: Mensajes locales NO requieren chatId ni navegación
+        const isLocalMessage = payload.local === true;
+
+        if (!isLocalMessage && payload.chatId && payload.chatId !== chatId) {
+            // Guardar mensajes actuales antes de cambiar de chat
+            pendingMessagesRef.current = [...messages, { type: payload.type, text: payload.text, sources: payload.sources }];
             setChatId(payload.chatId);
         }
 
@@ -233,23 +255,30 @@ export default function Home({
 
         switch (type) {
             case "user":
-                addMessage("user", text, { triggerChatUpdated: firstInteraction });
-                setIsTyping(true);
+                // ✅ FIX Bug A: Usar flushSync para forzar renderizado inmediato
+                flushSync(() => {
+                    addMessage("user", text, { triggerChatUpdated: !isLocalMessage && firstInteraction });
+                });
+                if (!isLocalMessage) setIsTyping(true);
                 break;
 
             case "document":
-                addMessage("document", text, { triggerChatUpdated: firstInteraction });
+                flushSync(() => {
+                    addMessage("document", text, { triggerChatUpdated: !isLocalMessage && firstInteraction });
+                });
                 break;
 
             case "ai":
-                setMessages((prev) => {
-                    const last = prev[prev.length - 1];
-                    const nextText = text || "Sin respuesta";
+                flushSync(() => {
+                    setMessages((prev) => {
+                        const last = prev[prev.length - 1];
+                        const nextText = text || "Sin respuesta";
 
-                    if (last && last.type === "ai") {
-                        return [...prev.slice(0, -1), { ...last, text: nextText, sources }];
-                    }
-                    return [...prev, { type: "ai", text: nextText, sources }];
+                        if (last && last.type === "ai") {
+                            return [...prev.slice(0, -1), { ...last, text: nextText, sources }];
+                        }
+                        return [...prev, { type: "ai", text: nextText, sources }];
+                    });
                 });
                 if (!payload.streaming) setIsTyping(false);
                 break;
@@ -258,16 +287,18 @@ export default function Home({
             case "system":
                 flushSync(() => {
                     addMessage(type === "system" ? "ai" : type, text, { 
-                        triggerChatUpdated: firstInteraction 
+                        triggerChatUpdated: !isLocalMessage && firstInteraction 
                     });
                 });
                 setIsTyping(false);
                 break;
 
             default:
-                addMessage(payload.type || "system", text ?? "", { 
-                    triggerChatUpdated: firstInteraction,
-                    sources
+                flushSync(() => {
+                    addMessage(payload.type || "system", text ?? "", { 
+                        triggerChatUpdated: !isLocalMessage && firstInteraction,
+                        sources
+                    });
                 });
                 setIsTyping(false);
                 break;

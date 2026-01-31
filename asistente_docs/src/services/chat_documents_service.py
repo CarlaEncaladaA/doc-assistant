@@ -232,11 +232,29 @@ class MultiDocFAISSRetriever(BaseRetriever):
     def get_relevant_documents(self, query: str) -> List[Document]:
         """
         🎯 MEJORADO: Retrieval con mejor recall y diversidad
+        ✅ FIX Bug B: Cuando se pide resumen de TODOS los documentos, incluir TODOS
         """
         ids = [d for d in (self.doc_ids or []) if d]
         if not ids:
             self.debug_last = {"reason": "no_doc_ids"}
             return []
+
+        # ✅ FIX Bug B: Detectar si el usuario quiere resumen de TODOS los documentos
+        query_lower = query.lower()
+        wants_all_docs = any(phrase in query_lower for phrase in [
+            "resumen de cada",
+            "resumen de todos",
+            "resume cada",
+            "resume todos",
+            "resumir cada",
+            "resumir todos",
+            "summary of each",
+            "summary of all",
+            "todos los documentos",
+            "cada documento",
+            "all documents",
+            "each document",
+        ])
 
         # ---------
         # Etapa 1: Ranking de TODOS los documentos
@@ -250,24 +268,36 @@ class MultiDocFAISSRetriever(BaseRetriever):
         threshold = float(getattr(self, "score_threshold", 2.5))
         top_docs_limit = int(self.top_docs) if self.top_docs else 15
         
-        # Opción 1: Tomar docs por threshold
-        candidate_pairs = [
-            (doc_id, score) for doc_id, score in ranked_docs 
-            if score <= threshold
-        ]
+        # ✅ FIX Bug B: Si quiere TODOS, usar TODOS los documentos sin filtro
+        if wants_all_docs:
+            candidate_pairs = ranked_docs  # Todos los documentos
+            top_docs_limit = len(ids)  # No limitar
+        else:
+            # Opción 1: Tomar docs por threshold
+            candidate_pairs = [
+                (doc_id, score) for doc_id, score in ranked_docs 
+                if score <= threshold
+            ]
+            
+            # 🎯 Fallback: Si hay muy pocos, tomar top N sin threshold
+            if len(candidate_pairs) < 3:  # Mínimo 3 docs para tener contexto
+                candidate_pairs = ranked_docs[:top_docs_limit]
+            
+            # Limitar a top_docs_limit
+            candidate_pairs = candidate_pairs[:top_docs_limit]
         
-        # 🎯 Fallback: Si hay muy pocos, tomar top N sin threshold
-        if len(candidate_pairs) < 3:  # Mínimo 3 docs para tener contexto
-            candidate_pairs = ranked_docs[:top_docs_limit]
-        
-        # Limitar a top_docs_limit
-        candidate_pairs = candidate_pairs[:top_docs_limit]
         candidate_doc_ids = [doc_id for doc_id, _ in candidate_pairs]
 
         # ---------
         # Etapa 2: Búsqueda profunda con más chunks
         # ---------
         per_doc = max(8, int(self.per_doc_k) if self.per_doc_k else 20)  # 🎯 Mínimo 8
+        
+        # ✅ FIX Bug B: Si quiere resumen de todos, asegurar mínimo de chunks por doc
+        if wants_all_docs:
+            # Para resumen de todos, al menos 2-3 chunks por documento
+            per_doc = max(3, min(per_doc, 5))  # Entre 3 y 5 chunks por doc
+        
         fetch_k = per_doc * max(2, int(self.fetch_k_multiplier))  # 🎯 Más chunks para elegir
 
         vs_map = self._load_vs_batch(candidate_doc_ids)
@@ -309,42 +339,69 @@ class MultiDocFAISSRetriever(BaseRetriever):
         # 🎯 MEJORADO: Ordenar por score pero garantizar diversidad
         scored.sort(key=lambda x: x[1])  # menor = mejor
         
-        # 🎯 NUEVO: Diversificación por documento
-        # Asegurar que no todos los chunks vengan del mismo doc
-        final_k = max(10, int(self.k) if self.k else 20)  # 🎯 Mínimo 10
-        final_k = min(final_k, getattr(settings, "FOLDER_TOP_CHUNKS", 30))  # 🎯 Hasta 30
-        
-        selected_docs = []
-        doc_count_in_results = {}
-        max_per_doc = max(3, final_k // max(1, len(candidate_doc_ids)))  # 🎯 Balance
-        
-        # Primera pasada: tomar chunks balanceados
-        for doc, score, doc_id in scored:
-            if len(selected_docs) >= final_k:
-                break
+        # ✅ FIX Bug B: Si quiere todos, asegurar representación de CADA documento
+        if wants_all_docs:
+            # Estrategia: tomar al menos 2 chunks de CADA documento
+            selected_docs = []
+            doc_count_in_results = {}
+            min_per_doc = 2  # Mínimo chunks por documento para resumen
             
-            current_count = doc_count_in_results.get(doc_id, 0)
-            if current_count < max_per_doc:
-                selected_docs.append(doc)
-                doc_count_in_results[doc_id] = current_count + 1
-        
-        # Segunda pasada: si no llegamos a final_k, agregar los mejores restantes
-        if len(selected_docs) < final_k:
+            # Primera pasada: asegurar mínimo por cada documento
+            for doc_id in candidate_doc_ids:
+                doc_chunks = [(d, s, did) for d, s, did in scored if did == doc_id]
+                doc_chunks.sort(key=lambda x: x[1])  # Mejores primero
+                
+                for d, s, did in doc_chunks[:min_per_doc]:
+                    if d not in selected_docs:
+                        selected_docs.append(d)
+                        doc_count_in_results[did] = doc_count_in_results.get(did, 0) + 1
+            
+            # Segunda pasada: agregar más chunks si hay espacio (hasta 50 total)
+            max_total = 50  # Límite total para no saturar el contexto
             for doc, score, doc_id in scored:
-                if len(selected_docs) >= final_k:
+                if len(selected_docs) >= max_total:
                     break
                 if doc not in selected_docs:
                     selected_docs.append(doc)
+                    doc_count_in_results[doc_id] = doc_count_in_results.get(doc_id, 0) + 1
+        else:
+            # 🎯 NUEVO: Diversificación por documento (comportamiento original)
+            final_k = max(10, int(self.k) if self.k else 20)  # 🎯 Mínimo 10
+            final_k = min(final_k, getattr(settings, "FOLDER_TOP_CHUNKS", 30))  # 🎯 Hasta 30
+            
+            selected_docs = []
+            doc_count_in_results = {}
+            max_per_doc = max(3, final_k // max(1, len(candidate_doc_ids)))  # 🎯 Balance
+            
+            # Primera pasada: tomar chunks balanceados
+            for doc, score, doc_id in scored:
+                if len(selected_docs) >= final_k:
+                    break
+                
+                current_count = doc_count_in_results.get(doc_id, 0)
+                if current_count < max_per_doc:
+                    selected_docs.append(doc)
+                    doc_count_in_results[doc_id] = current_count + 1
+            
+            # Segunda pasada: si no llegamos a final_k, agregar los mejores restantes
+            if len(selected_docs) < final_k:
+                for doc, score, doc_id in scored:
+                    if len(selected_docs) >= final_k:
+                        break
+                    if doc not in selected_docs:
+                        selected_docs.append(doc)
 
         self.debug_last = {
             "candidate_doc_ids": candidate_doc_ids,
             "fetch_k": fetch_k,
-            "final_k": final_k,
+            "final_k": len(selected_docs),
             "per_doc_counts": per_doc_counts,
             "cache_size": self.__class__._shared_cache.size(),
             "total_scored": len(scored),
             "threshold_used": threshold,
             "docs_after_threshold": len(candidate_pairs),
+            "wants_all_docs": wants_all_docs,
+            "total_docs": len(ids),
         }
 
         return selected_docs
@@ -595,15 +652,62 @@ class ChatDocumentsService:
 
             chain_kwargs = {}
             if PromptTemplate is not None:
+                # ✅ FIX Bug B: Detectar si el usuario quiere resumen de todos
+                query_lower = question.lower()
+                wants_summary_of_all = any(phrase in query_lower for phrase in [
+                    "resumen de cada", "resumen de todos", "resume cada", "resume todos",
+                    "resumir cada", "resumir todos", "summary of each", "summary of all",
+                    "todos los documentos", "cada documento", "all documents", "each document",
+                ])
+                
                 # 🎯 MEJORADO: Prompt más flexible y con instrucciones de citas
                 doc_prompt = PromptTemplate(
                     input_variables=["page_content", "source"],
                     template="[FUENTE: {source}]\n{page_content}\n",
                 )
                 
-                prompt = PromptTemplate(
-                    input_variables=["context", "question"],
-                    template=(
+                # ✅ FIX Bug B: Prompt especial para resumir TODOS los documentos
+                if wants_summary_of_all:
+                    num_docs = len(effective_doc_ids)
+                    
+                    # Obtener nombres de todos los documentos para listarlos explícitamente
+                    doc_names = []
+                    for doc_id in effective_doc_ids:
+                        try:
+                            meta = self.vector_store.get_document_metadata(chat_id, doc_id)
+                            if meta and meta.get("filename"):
+                                doc_names.append(meta["filename"])
+                            else:
+                                doc_names.append(f"Documento {doc_id[:8]}")
+                        except:
+                            doc_names.append(f"Documento {doc_id[:8]}")
+                    
+                    # Crear lista numerada de documentos
+                    doc_list = "\n".join([f"{i+1}. {name}" for i, name in enumerate(doc_names)])
+                    
+                    prompt_template = (
+                        "Eres un asistente experto en análisis de documentos PDF.\n\n"
+                        
+                        "TAREA: Proporciona un RESUMEN BREVE de CADA uno de estos documentos:\n"
+                        f"{doc_list}\n\n"
+                        
+                        f"IMPORTANTE: Hay {num_docs} documentos. Debes dar un resumen de CADA UNO.\n\n"
+                        
+                        "INSTRUCCIONES:\n"
+                        "- Resume cada documento en 1-2 oraciones\n"
+                        "- Usa el formato: número. Nombre: resumen\n"
+                        "- NO omitas ningún documento\n"
+                        "- Si no tienes info de alguno, indica 'Sin información disponible'\n\n"
+                        
+                        "CONTEXTO:\n"
+                        "{context}\n\n"
+                        
+                        "PREGUNTA: {question}\n\n"
+                        
+                        f"RESPUESTA (resume los {num_docs} documentos):"
+                    )
+                else:
+                    prompt_template = (
                         "Eres un asistente experto en análisis de documentos PDF.\n\n"
                         
                         "INSTRUCCIONES:\n"
@@ -622,7 +726,11 @@ class ChatDocumentsService:
                         "{question}\n\n"
                         
                         "RESPUESTA (en español, clara y completa):"
-                    ),
+                    )
+                
+                prompt = PromptTemplate(
+                    input_variables=["context", "question"],
+                    template=prompt_template,
                 )
                 chain_kwargs["prompt"] = prompt
                 chain_kwargs["document_prompt"] = doc_prompt

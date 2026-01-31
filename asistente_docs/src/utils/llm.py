@@ -135,8 +135,33 @@ class LocalAPILLM(LLM):
 
     @staticmethod
     def _clean_text(text: str) -> str:
-        for token in ("**", "*", "###", "##", "#", "`"):
-            text = text.replace(token, "")
+        """
+        ✅ FIX Bug C: Clean text but PRESERVE formatting for readability
+        
+        Keep markdown formatting like:
+        - Paragraphs (double newlines)
+        - Lists (bullets/numbers)
+        - Bold/headers (but clean excessive ones)
+        
+        Only remove truly problematic patterns
+        """
+        # Remove excessive markdown headers (### or more)
+        text = text.replace("###", "")
+        text = text.replace("##", "")
+        
+        # Keep single # for main titles but remove excessive ones
+        import re
+        text = re.sub(r'^#{4,}\s*', '', text, flags=re.MULTILINE)
+        
+        # Remove backticks (code markers) but keep the content
+        text = text.replace("`", "")
+        
+        # Keep ** for bold (will be rendered by frontend) - don't remove
+        # Keep * for lists - don't remove
+        
+        # Clean up excessive blank lines (more than 2 consecutive)
+        text = re.sub(r'\n{4,}', '\n\n\n', text)
+        
         return text.strip()
 
     @property

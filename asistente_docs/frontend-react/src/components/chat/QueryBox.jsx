@@ -3,7 +3,7 @@
 /**
  * QueryBox Component - ALL BUGS FIXED
  * 
- * ✅ Bug #2, #3, #4: Validación robusta que SIEMPRE muestra alerta
+ * ✅ Bug A: Alerta aparece en el primer mensaje (sin race condition)
  * ✅ Bug #7: Modal no se cierra automáticamente al crear chat
  */
 
@@ -70,7 +70,45 @@ export default function QueryBox({
     const trimmed = question.trim();
     if (!trimmed) return;
 
-    // ✅ FIX Bug #3: Crear chat PRIMERO, ANTES de validar
+    // ✅ FIX Bug A: Verificar documentos ANTES de crear chat
+    const hasDocs = cachedDocsRef.current.length > 0 || pendingDocs > 0;
+
+    // Limpiar input inmediatamente
+    setQuestion("");
+
+    // ✅ FIX Bug A: Si NO hay documentos, NO crear chat, solo mostrar mensajes localmente
+    if (!hasDocs) {
+      // Mostrar mensaje del usuario (localmente, sin chatId)
+      flushSync(() => {
+        onSend({ type: "user", text: trimmed, local: true });
+      });
+      
+      // Mostrar alerta (localmente, sin chatId)
+      flushSync(() => {
+        onSend({
+          type: "error",
+          text: "⚠️ No hay documentos cargados. Por favor, sube un PDF o conecta una carpeta primero.",
+          local: true,
+        });
+      });
+      
+      // NO crear chat, NO navegar - los mensajes se quedan en pantalla
+      return;
+    }
+
+    // Si hay PDFs en procesamiento
+    if (pendingDocs > 0) {
+      flushSync(() => {
+        onSend({
+          type: "system",
+          text: `Aún estoy procesando ${pendingDocs} documento(s). Espera a que termine y vuelve a preguntar.`,
+          local: true,
+        });
+      });
+      return;
+    }
+
+    // ✅ Solo crear chat si HAY documentos
     let effectiveChatId = chatId;
     
     if (!effectiveChatId && typeof ensureChat === "function") {
@@ -78,7 +116,7 @@ export default function QueryBox({
         effectiveChatId = await ensureChat({ 
           source: "user", 
           firstText: trimmed, 
-          navigateOnCreate: true 
+          navigateOnCreate: true
         });
       } catch (err) {
         console.error("Error creating chat:", err);
@@ -91,36 +129,10 @@ export default function QueryBox({
       return;
     }
 
-    // ✅ FIX Bug #2, #3, #4: SIEMPRE guardar mensaje del usuario PRIMERO
-    onSend({ type: "user", text: trimmed, chatId: effectiveChatId });
-    setQuestion("");
-
-    // ✅ FIX Bug #2, #3, #4: Validar DESPUÉS de guardar mensaje
-    const hasDocs = cachedDocsRef.current.length > 0 || pendingDocs > 0;
-
-    if (!hasDocs) {
-      // ✅ FIX: Mostrar alerta SIEMPRE, usando flushSync
-      flushSync(() => {
-        onSend({
-          type: "error",
-          text: "⚠️ No hay documentos cargados. Por favor, sube un PDF o conecta una carpeta primero.",
-          chatId: effectiveChatId,
-        });
-      });
-      return;
-    }
-
-    // Si hay PDFs en procesamiento
-    if (pendingDocs > 0) {
-      flushSync(() => {
-        onSend({
-          type: "system",
-          text: `Aún estoy procesando ${pendingDocs} documento(s). Espera a que termine y vuelve a preguntar.`,
-          chatId: effectiveChatId,
-        });
-      });
-      return;
-    }
+    // Mostrar mensaje del usuario
+    flushSync(() => {
+      onSend({ type: "user", text: trimmed, chatId: effectiveChatId });
+    });
 
     // Proceder con query
     setLoading(true);
@@ -157,15 +169,29 @@ export default function QueryBox({
   const uploadPDF = async (file) => {
     if (!file) return;
 
-    const effectiveChatId =
-      chatId || (typeof ensureChat === "function"
-        ? await ensureChat({ source: "document", navigateOnCreate: true })
-        : null);
+    // ✅ FIX: No navegar al subir documento para evitar recarga
+    let effectiveChatId = chatId;
+    
+    if (!effectiveChatId && typeof ensureChat === "function") {
+      effectiveChatId = await ensureChat({ 
+        source: "document", 
+        navigateOnCreate: false  // ✅ No navegar - evita recarga
+      });
+    }
 
     if (!effectiveChatId) return;
 
     setLoading(true);
     setPendingDocs((prev) => prev + 1);
+
+    // ✅ FIX: Mostrar mensaje de procesamiento INMEDIATAMENTE
+    flushSync(() => {
+      onSend({
+        type: "document",
+        text: `Procesando "${file.name}"...`,
+        local: !chatId,  // Si no había chat, es local
+      });
+    });
 
     try {
       const data = await uploadDocument(effectiveChatId, file);
@@ -176,17 +202,11 @@ export default function QueryBox({
           onSend({ 
             type: "error", 
             text: "El servidor no devolvió document_id.", 
-            chatId: effectiveChatId 
+            local: !chatId,
           });
         });
         return;
       }
-
-      onSend({
-        type: "ai",
-        text: `📄 Procesando "${file.name}": Extrayendo texto → Creando chunks → Generando embeddings → Indexando en FAISS...`,
-        chatId: effectiveChatId,
-      });
 
       setCachedDocs((prev) => [...prev, docId]);
       cachedDocsRef.current = [...cachedDocsRef.current, docId];
@@ -194,10 +214,14 @@ export default function QueryBox({
       if (onDocumentsUpdated) onDocumentsUpdated();
 
       setPendingDocs((prev) => Math.max(0, prev - 1));
-      onSend({
-        type: "ai",
-        text: `Documento "${file.name}" listo.\n\nIndexación: PDF → Texto → ${data.chunks_created ?? "N"} chunks → Embeddings → FAISS`,
-        chatId: effectiveChatId,
+      
+      // ✅ FIX: Mostrar confirmación
+      flushSync(() => {
+        onSend({
+          type: "ai",
+          text: `✅ Documento "${file.name}" listo (${data.chunks_created ?? "N"} chunks indexados).`,
+          local: !chatId,
+        });
       });
     } catch (err) {
       setPendingDocs((prev) => Math.max(0, prev - 1));
@@ -207,7 +231,7 @@ export default function QueryBox({
         onSend({ 
           type: "error", 
           text: err.message || "No se pudo conectar al servidor.", 
-          chatId: effectiveChatId 
+          local: !chatId,
         });
       });
     } finally {
