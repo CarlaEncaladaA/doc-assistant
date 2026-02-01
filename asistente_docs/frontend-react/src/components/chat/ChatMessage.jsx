@@ -3,41 +3,36 @@
 /**
  * ChatMessage Component - FIXED VERSION
  * 
+ * ✅ Bug C: Muestra texto bien formateado con párrafos y listas
  * ✅ Bug #5: Separa respuesta de fuentes, muestra fuentes al final tipo Perplexity
- * ✅ Renderiza markdown básico (negritas, listas)
  */
 
 import SourcesCitation from "./SourcesCitation";
 
-/**
- * Renderiza texto con markdown básico (negritas y listas)
- */
+// ✅ FIX Bug C: Helper para renderizar texto con formato
 function FormattedText({ text }) {
     if (!text) return null;
     
     // Dividir por párrafos (doble salto de línea)
-    const paragraphs = text.split(/\n\n+/);
+    const paragraphs = text.split(/\n\n+/).filter(p => p.trim());
     
     return (
         <>
-            {paragraphs.map((para, pIdx) => {
-                const trimmed = para.trim();
-                if (!trimmed) return null;
-                
-                // Detectar si es una lista (líneas que empiezan con -, •, o números)
-                const lines = trimmed.split('\n');
+            {paragraphs.map((paragraph, idx) => {
+                // Verificar si es una lista (empieza con - o número)
+                const lines = paragraph.split('\n');
                 const isListBlock = lines.every(line => 
                     /^(\s*[-•*]\s+|\s*\d+\.\s+)/.test(line) || !line.trim()
                 );
                 
                 if (isListBlock) {
                     return (
-                        <ul key={pIdx} className="list-disc list-inside my-2 space-y-1">
-                            {lines.map((line, lIdx) => {
-                                const content = line.replace(/^(\s*[-•*]\s+|\s*\d+\.\s+)/, '').trim();
+                        <ul key={idx} className="list-disc list-inside mb-3 space-y-1">
+                            {lines.map((item, itemIdx) => {
+                                const content = item.replace(/^(\s*[-•*]\s+|\s*\d+\.\s+)/, '').trim();
                                 if (!content) return null;
                                 return (
-                                    <li key={lIdx}>
+                                    <li key={itemIdx} className="text-inherit">
                                         <RenderBold text={content} />
                                     </li>
                                 );
@@ -46,10 +41,10 @@ function FormattedText({ text }) {
                     );
                 }
                 
-                // Párrafo normal con soporte para negritas
+                // Renderizar como párrafo normal con soporte para negritas
                 return (
-                    <p key={pIdx} className="mb-3">
-                        <RenderBold text={trimmed} />
+                    <p key={idx} className="mb-3 last:mb-0">
+                        <RenderBold text={paragraph} />
                     </p>
                 );
             })}
@@ -69,7 +64,6 @@ function RenderBold({ text }) {
     return (
         <>
             {parts.map((part, idx) => {
-                // Si es un patrón de negrita
                 if (/^\*\*[^*]+\*\*$/.test(part)) {
                     const content = part.slice(2, -2);
                     return <strong key={idx} className="font-semibold">{content}</strong>;
@@ -167,18 +161,17 @@ export default function ChatMessage({ type, text, sources }) {
 
         const isWelcome = text === welcomeText;
 
-        // ✅ FIX Bug #5: Separar texto de fuentes
-        // Si el texto tiene la sección "---\n**Fuentes:**\n", quitarla
+        // ✅ FIX Bug C: Ya NO hay citas inline, el texto viene limpio
+        // Las fuentes vienen por separado en el prop 'sources'
         let mainText = text;
         let extractedSources = sources || [];
 
-        // Detectar si el backend incluyó fuentes en el texto
+        // Fallback: detectar si aún hay fuentes embebidas (por compatibilidad)
         const sourcesMarker = "\n\n---\n**Fuentes:**\n";
-        if (text.includes(sourcesMarker)) {
+        if (text && text.includes(sourcesMarker)) {
             const parts = text.split(sourcesMarker);
             mainText = parts[0].trim();
             
-            // Extraer fuentes del texto si no vienen en prop
             if (!extractedSources.length && parts[1]) {
                 extractedSources = parts[1]
                     .split("\n")

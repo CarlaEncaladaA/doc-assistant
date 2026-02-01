@@ -4,11 +4,13 @@
 Chat-scoped document routes for upload, index, and query operations.
 
 ✅ FIXED BUGS:
+- Bug A/B: Mensajes se persisten correctamente
+- Bug C: Respuestas bien formateadas
+- Bug D: Nombres de archivo originales preservados
 - Bug #1: Guarda sources junto con ai_text
-- Bug #5.1: Post-procesa respuesta para mover citas al final
-- Bug #6: Limpia nombres de archivos (sin prefijos raros)
 """
 import json
+import os
 import shutil
 import time
 import uuid
@@ -41,68 +43,76 @@ chat_documents_service = ChatDocumentsService()
 DOC_STATUS: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
 
-# ✅ FIX Bug #5.1: Helper para post-procesar respuesta y mover citas al final
-# ✅ FIX Bug D: Helper para post-procesar respuesta - SOLO fuentes citadas
+# ✅ FIX Bug C: Helper para limpiar cualquier cita inline residual
 def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     """
-    ✅ FIX Bug D: Extrae citas inline y muestra SOLO fuentes realmente citadas.
-    
-    Entrada:  "Texto con [FUENTE: doc.pdf] información."
-    Salida:   "Texto con información.\n\n---\nFuentes:\n1. doc.pdf"
+    ✅ FIX Bug C: 
+    - Limpia cualquier cita inline [FUENTE: ...] residual
+    - Preserva el formato (párrafos, listas)
+    - Las fuentes se muestran por separado en el frontend
     """
-    # Patrón para detectar [FUENTE: archivo.pdf]
-    source_pattern = r'\[FUENTE:\s*([^\]]+)\]'
-    
-    # Extraer todas las fuentes mencionadas INLINE en el texto
-    inline_sources = re.findall(source_pattern, answer)
+    # Patrón para detectar [FUENTE: archivo.pdf] o variantes
+    source_pattern = r'\[FUENTE:\s*[^\]]+\]'
     
     # Eliminar las citas inline del texto
     clean_answer = re.sub(source_pattern, '', answer)
     
-    # Limpiar espacios extra
-    clean_answer = re.sub(r'\s+', ' ', clean_answer).strip()
-    clean_answer = re.sub(r' ([.,;:!?])', r'\1', clean_answer)  # Fix espacios antes de puntuación
+    # También limpiar patrones como "--- Fragmento de archivo.pdf ---"
+    fragment_pattern = r'---\s*Fragmento de\s*[^-]+---'
+    clean_answer = re.sub(fragment_pattern, '', clean_answer)
     
-    # ✅ FIX Bug D: Solo usar fuentes que fueron citadas inline (las que realmente se usaron)
-    if inline_sources:
-        # Usar solo las citadas inline, sin duplicados, en orden de aparición
-        actual_sources = list(dict.fromkeys(inline_sources))
-    else:
-        # ✅ FIX Bug D: Si no hay citas inline, NO mostrar fuentes
-        # Las sources del retriever no garantizan que se usaron en la respuesta
-        actual_sources = []
+    # Limpiar líneas vacías múltiples pero PRESERVAR párrafos (máximo 2 newlines)
+    clean_answer = re.sub(r'\n{3,}', '\n\n', clean_answer)
     
-    # Si no hay fuentes, retornar texto limpio
-    if not actual_sources:
-        return clean_answer
+    # Limpiar espacios múltiples dentro de líneas
+    clean_answer = re.sub(r'[ \t]+', ' ', clean_answer)
     
-    # Construir bloque de fuentes al final
-    sources_block = "\n\n---\n**Fuentes:**\n"
-    for idx, source in enumerate(actual_sources, 1):
-        # Limpiar nombre de archivo
-        clean_source = source.strip()
-        sources_block += f"{idx}. {clean_source}\n"
+    # Limpiar espacios al inicio/final de líneas
+    lines = clean_answer.split('\n')
+    lines = [line.strip() for line in lines]
+    clean_answer = '\n'.join(lines)
     
-    return clean_answer + sources_block
+    # Eliminar líneas vacías al principio y final
+    clean_answer = clean_answer.strip()
+    
+    # NO agregamos el bloque de fuentes aquí - el frontend lo muestra con SourcesCitation
+    return clean_answer
 
 
-# ✅ FIX Bug #6: Helper para limpiar nombres de archivos
+# ✅ FIX Bug D: Helper para extraer el nombre original del archivo
 def clean_filename(filename: str) -> str:
     """
-    Limpia el nombre del archivo removiendo prefijos raros.
+    ✅ FIX Bug D: Extrae el nombre original del archivo, removiendo:
+    - Prefijos de ruta (ej: "carpeta/subcarpeta/archivo.pdf" → "archivo.pdf")
+    - Prefijos tipo timestamp o identificadores (ej: "1234567890_archivo.pdf" → "archivo.pdf")
+    - Prefijos alfanuméricos con guión bajo (ej: "PRUEBA3_archivo.pdf" → "archivo.pdf")
     
-    Entrada:  "PRUEBA3_NombreOriginal.pdf"
-    Salida:   "NombreOriginal.pdf"
+    IMPORTANTE: Retorna el nombre ORIGINAL para mostrar al usuario.
+    El almacenamiento interno puede usar un ID diferente.
     """
-    # Remover prefijos tipo PRUEBA3_, TEST_, etc.
-    cleaned = re.sub(r'^[A-Z]+\d*_+', '', filename)
+    import os
     
-    # Si después de limpiar queda vacío, usar el original
-    if not cleaned or not cleaned.strip():
+    # 1. Extraer solo el nombre del archivo (sin ruta)
+    # Manejar tanto / como \ (Windows paths)
+    basename = os.path.basename(filename.replace('\\', '/'))
+    
+    # Si está vacío, usar original
+    if not basename:
         return filename
     
-    # Remover caracteres no válidos pero mantener espacios, guiones, puntos
-    cleaned = re.sub(r'[^\w\s\.-]', '_', cleaned)
+    # 2. Remover prefijos comunes que el navegador o sistema añaden
+    # Patrón: PREFIJO_resto.pdf donde PREFIJO es mayúsculas+números
+    cleaned = re.sub(r'^[A-Z]+\d*_+', '', basename)
+    
+    # Patrón: timestamp largo al inicio (ej: 1234567890_)
+    cleaned = re.sub(r'^\d{10,}_+', '', cleaned)
+    
+    # Patrón: UUID al inicio (ej: abc123-def456_)
+    cleaned = re.sub(r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}_+', '', cleaned, flags=re.IGNORECASE)
+    
+    # 3. Si después de limpiar queda vacío o sin extensión pdf, usar el basename original
+    if not cleaned or not cleaned.strip() or not cleaned.lower().endswith('.pdf'):
+        return basename
     
     return cleaned.strip()
 
@@ -228,6 +238,7 @@ def query_chat_documents(chat_id: str, request: QueryRequest):
     
     ✅ FIX Bug #1: Guarda sources junto con ai_text
     ✅ FIX Bug #5.1: Post-procesa respuesta para mover citas al final
+    ✅ FIX Bug A/B: NO guarda mensaje del usuario (el frontend lo hace vía /messages)
     """
     try:
         chat_manager = ChatManager()
@@ -239,12 +250,9 @@ def query_chat_documents(chat_id: str, request: QueryRequest):
                 detail="Chat not found. Create a chat first (POST /chats) before querying documents.",
             )
         
-        print(f"Saving user message to chat {chat_id}: {request.question[:50]}...")
-        chat_manager.add_message(chat_id, {
-            "type": "user",
-            "text": request.question,
-        })
-        print("User message saved successfully")
+        # ✅ FIX Bug A/B: El frontend ya persiste el mensaje del usuario vía POST /chats/{id}/messages
+        # NO duplicamos aquí para evitar mensajes dobles
+        print(f"Processing query for chat {chat_id}: {request.question[:50]}...")
 
         result = chat_documents_service.query_chat_documents(
             chat_id=chat_id,
@@ -258,7 +266,7 @@ def query_chat_documents(chat_id: str, request: QueryRequest):
         sources = result.get("sources", [])
         processed_answer = post_process_answer_with_sources(raw_answer, sources)
 
-        # ✅ FIX Bug #1: Guardar tanto el answer como las sources
+        # ✅ FIX Bug #1: Guardar AI response con sources en el último mensaje del usuario
         print(f"Updating last message in chat {chat_id} with AI response and sources...")
         chat_manager.update_last_message(chat_id, processed_answer, sources)
         print("Last message and sources updated successfully")
@@ -272,18 +280,8 @@ def query_chat_documents(chat_id: str, request: QueryRequest):
         }
     except Exception as e:
         print(f"Error in query_chat_documents: {str(e)}")
-        try:
-            chat_manager = ChatManager()
-            chat_manager.add_message(chat_id, {
-                "type": "error",
-                "text": f"Error: {str(e)}",
-            })
-        except:
-            pass
-
+        # ✅ El frontend también persiste errores, no duplicamos aquí
         raise HTTPException(status_code=500, detail=f"Query failed: {str(e)}")
-
-
 @router.delete("/chats/{chat_id}/documents/{doc_id}")
 async def delete_chat_document(chat_id: str, doc_id: str):
     """Delete a document from a specific chat."""
