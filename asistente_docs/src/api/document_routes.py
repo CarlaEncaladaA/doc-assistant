@@ -42,10 +42,10 @@ DOC_STATUS: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
 
 # ✅ FIX Bug #5.1: Helper para post-procesar respuesta y mover citas al final
+# ✅ FIX Bug D: Helper para post-procesar respuesta - SOLO fuentes citadas
 def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     """
-    Extrae citas inline [FUENTE: ...] del texto y las mueve al final.
-    Solo muestra las fuentes que realmente fueron citadas en la respuesta.
+    ✅ FIX Bug D: Extrae citas inline y muestra SOLO fuentes realmente citadas.
     
     Entrada:  "Texto con [FUENTE: doc.pdf] información."
     Salida:   "Texto con información.\n\n---\nFuentes:\n1. doc.pdf"
@@ -63,30 +63,13 @@ def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     clean_answer = re.sub(r'\s+', ' ', clean_answer).strip()
     clean_answer = re.sub(r' ([.,;:!?])', r'\1', clean_answer)  # Fix espacios antes de puntuación
     
-    # ✅ FIX: Solo usar fuentes que realmente se citaron
-    # Si hay fuentes inline, usar solo esas (fueron citadas explícitamente)
-    # Si no hay inline pero hay sources del retriever, usar solo las que el modelo mencionó
+    # ✅ FIX Bug D: Solo usar fuentes que fueron citadas inline (las que realmente se usaron)
     if inline_sources:
-        # Usar solo las citadas inline, sin duplicados
+        # Usar solo las citadas inline, sin duplicados, en orden de aparición
         actual_sources = list(dict.fromkeys(inline_sources))
-    elif sources:
-        # Filtrar: solo incluir fuentes del retriever que se mencionan en la respuesta
-        actual_sources = []
-        answer_lower = clean_answer.lower()
-        for src in sources:
-            # Verificar si el nombre del archivo (o parte de él) aparece en la respuesta
-            src_name = src.lower().replace('.pdf', '').replace('_', ' ')
-            # Tomar las primeras palabras significativas del nombre
-            src_words = [w for w in src_name.split() if len(w) > 3][:3]
-            
-            # Si alguna palabra significativa del nombre aparece en la respuesta, incluir
-            if any(word in answer_lower for word in src_words if word):
-                actual_sources.append(src)
-        
-        # Si no encontramos coincidencias pero hay sources, mostrar las primeras 3 max
-        if not actual_sources and sources:
-            actual_sources = sources[:3]  # Limitar a 3 fuentes relevantes
     else:
+        # ✅ FIX Bug D: Si no hay citas inline, NO mostrar fuentes
+        # Las sources del retriever no garantizan que se usaron en la respuesta
         actual_sources = []
     
     # Si no hay fuentes, retornar texto limpio

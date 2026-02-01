@@ -4,8 +4,8 @@
 /**
  * Home Component - ALL BUGS FIXED
  * 
+ * ✅ Bug A: Mensajes sin docs aparecen inmediatamente y persisten al cambiar chat
  * ✅ Bug #1: Recupera y muestra sources guardadas en MongoDB
- * ✅ Bug #2, #3, #4: Mejor manejo de mensajes sin docs
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -185,24 +185,34 @@ export default function Home({
         return newId;
     };
 
-    // ✅ FIX Bug A: Usar ref para rastrear mensajes pendientes que no deben perderse
-    const pendingMessagesRef = useRef([]);
+    // ✅ FIX Bug A: Mapa para persistir mensajes locales por ruta
+    const localMessagesMapRef = useRef(new Map());
     
     useEffect(() => {
         const seq = ++loadSeqRef.current;
 
-        // ✅ FIX Bug A: NO resetear si hay mensajes pendientes para este chat
-        const hasPendingForThisChat = pendingMessagesRef.current.length > 0;
+        // ✅ FIX Bug A: Al cambiar de chat, guardar mensajes actuales si son locales
+        const currentPath = initialChatId || "new";
+        const previousMessages = messages.filter(m => m.type === "user" || m.type === "error");
         
-        if (!hasPendingForThisChat) {
+        if (previousMessages.length > 0 && !initialChatId) {
+            // Guardar mensajes de /new antes de cambiar
+            localMessagesMapRef.current.set("new", previousMessages);
+        }
+        
+        // ✅ FIX Bug A: Restaurar mensajes locales si existen para esta ruta
+        const savedLocalMessages = localMessagesMapRef.current.get(currentPath);
+        if (savedLocalMessages) {
+            setMessages(savedLocalMessages);
+            hasInteractedRef.current = true;
+        } else {
             setMessages([]);
+            hasInteractedRef.current = false;
         }
         
         setIsTyping(false);
         setChatDocuments([]);
         creatingRef.current = null;
-
-        hasInteractedRef.current = hasPendingForThisChat;
 
         const init = async () => {
             if (initialChatId) {
@@ -214,9 +224,6 @@ export default function Home({
         };
 
         init();
-        
-        // Limpiar mensajes pendientes después de cargar
-        pendingMessagesRef.current = [];
     }, [initialChatId]);
 
     const addMessage = (type, text, { triggerChatUpdated = false, sources = null } = {}) => {
@@ -240,12 +247,10 @@ export default function Home({
     const handleUserQuestion = async (payload) => {
         if (!payload || typeof payload !== "object" || !("type" in payload)) return;
 
-        // ✅ FIX Bug A: Mensajes locales NO requieren chatId ni navegación
+        // ✅ FIX Bug A: Mensajes locales se persisten en el mapa
         const isLocalMessage = payload.local === true;
 
         if (!isLocalMessage && payload.chatId && payload.chatId !== chatId) {
-            // Guardar mensajes actuales antes de cambiar de chat
-            pendingMessagesRef.current = [...messages, { type: payload.type, text: payload.text, sources: payload.sources }];
             setChatId(payload.chatId);
         }
 
@@ -259,6 +264,14 @@ export default function Home({
                 flushSync(() => {
                     addMessage("user", text, { triggerChatUpdated: !isLocalMessage && firstInteraction });
                 });
+                
+                // ✅ FIX Bug A: Persistir mensajes locales inmediatamente
+                if (isLocalMessage) {
+                    const currentPath = "new";
+                    const currentMessages = [...messages, { type: "user", text }];
+                    localMessagesMapRef.current.set(currentPath, currentMessages);
+                }
+                
                 if (!isLocalMessage) setIsTyping(true);
                 break;
 
@@ -290,6 +303,14 @@ export default function Home({
                         triggerChatUpdated: !isLocalMessage && firstInteraction 
                     });
                 });
+                
+                // ✅ FIX Bug A: Persistir errores locales
+                if (isLocalMessage) {
+                    const currentPath = "new";
+                    const currentMessages = [...messages, { type, text }];
+                    localMessagesMapRef.current.set(currentPath, currentMessages);
+                }
+                
                 setIsTyping(false);
                 break;
 

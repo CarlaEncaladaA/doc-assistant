@@ -344,26 +344,30 @@ class MultiDocFAISSRetriever(BaseRetriever):
             # Estrategia: tomar al menos 2 chunks de CADA documento
             selected_docs = []
             doc_count_in_results = {}
-            min_per_doc = 2  # Mínimo chunks por documento para resumen
+            min_per_doc = 3  # ✅ FIX Bug B: Mínimo chunks por doc para resumen de calidad
             
             # Primera pasada: asegurar mínimo por cada documento
             for doc_id in candidate_doc_ids:
                 doc_chunks = [(d, s, did) for d, s, did in scored if did == doc_id]
-                doc_chunks.sort(key=lambda x: x[1])  # Mejores primero
+                # ✅ FIX Bug B: Orden determinístico (score + contenido inicial)
+                doc_chunks.sort(key=lambda x: (x[1], x[0].page_content[:50]))
                 
+                # Tomar los mejores chunks de este documento
                 for d, s, did in doc_chunks[:min_per_doc]:
-                    if d not in selected_docs:
-                        selected_docs.append(d)
-                        doc_count_in_results[did] = doc_count_in_results.get(did, 0) + 1
+                    selected_docs.append(d)
+                    doc_count_in_results[did] = doc_count_in_results.get(did, 0) + 1
             
             # Segunda pasada: agregar más chunks si hay espacio (hasta 50 total)
-            max_total = 50  # Límite total para no saturar el contexto
-            for doc, score, doc_id in scored:
+            max_total = 60  # ✅ FIX Bug B: Más chunks para cubrir todos los docs
+            # ✅ FIX Bug B: Segunda pasada con orden determinístico
+            remaining_chunks = [(d, s, did) for d, s, did in scored if d not in selected_docs]
+            remaining_chunks.sort(key=lambda x: (x[1], x[0].page_content[:50]))
+            
+            for doc, score, doc_id in remaining_chunks:
                 if len(selected_docs) >= max_total:
                     break
-                if doc not in selected_docs:
-                    selected_docs.append(doc)
-                    doc_count_in_results[doc_id] = doc_count_in_results.get(doc_id, 0) + 1
+                selected_docs.append(doc)
+                doc_count_in_results[doc_id] = doc_count_in_results.get(doc_id, 0) + 1
         else:
             # 🎯 NUEVO: Diversificación por documento (comportamiento original)
             final_k = max(10, int(self.k) if self.k else 20)  # 🎯 Mínimo 10
