@@ -2,10 +2,13 @@
 // frontend-react/src/pages/Home.jsx
 
 /**
- * Home Component - ALL BUGS FIXED
+ * Home Component - VERSIÓN FINAL OPTIMIZADA
  * 
- * ✅ Bug A: Mensajes sin docs aparecen inmediatamente y persisten al cambiar chat
- * ✅ Bug #1: Recupera y muestra sources guardadas en MongoDB
+ * ✅ V2 Fix A: Primera consulta responde de inmediato (sin segundo intento)
+ * ✅ V2 Fix B: Respuestas legibles con fuentes solo al final
+ * ✅ V2 Fix C: Nombres originales de PDF visibles al usuario
+ * ✅ V1 Fix: Chat se registra inmediatamente en sidebar con primer mensaje como título
+ * ✅ V1 Fix: Feedback de upload inmediato sin dejar UI en blanco
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -64,6 +67,7 @@ export default function Home({
 
         setIsCreatingChat(true);
 
+        // ✅ V1 Fix: Usar primer mensaje como título automáticamente
         const title = source === "user" ? deriveTitle(firstText) : "Nuevo chat";
 
         creatingRef.current = (async () => {
@@ -77,19 +81,21 @@ export default function Home({
             const data = await res.json();
             const newId = data.chat_id || data.id;
 
-            // Establecer chatId
+            // ✅ V1 Fix: Establecer chatId inmediatamente con flushSync
             flushSync(() => {
                 setChatId(newId);
             });
 
-            // Notificar que el sidebar debe actualizarse
+            // ✅ V1 Fix: Notificar sidebar INMEDIATAMENTE para registro
             if (onChatUpdated) onChatUpdated();
 
-            await new Promise(resolve => setTimeout(resolve, 50));
+            // Pequeño delay para asegurar propagación
+            await new Promise(resolve => setTimeout(resolve, 100));
             
+            // Segunda notificación para asegurar actualización
             if (onChatUpdated) onChatUpdated();
 
-            // Solo navegar si navigateOnCreate es true
+            // Solo navegar si se solicita explícitamente
             if (navigateOnCreate && onChatCreated) {
                 onChatCreated(newId);
             }
@@ -184,35 +190,16 @@ export default function Home({
         
         return newId;
     };
-
-    // ✅ FIX Bug A: Mapa para persistir mensajes locales por ruta
-    const localMessagesMapRef = useRef(new Map());
     
     useEffect(() => {
         const seq = ++loadSeqRef.current;
 
-        // ✅ FIX Bug A: Al cambiar de chat, guardar mensajes actuales si son locales
-        const currentPath = initialChatId || "new";
-        const previousMessages = messages.filter(m => m.type === "user" || m.type === "error");
-        
-        if (previousMessages.length > 0 && !initialChatId) {
-            // Guardar mensajes de /new antes de cambiar
-            localMessagesMapRef.current.set("new", previousMessages);
-        }
-        
-        // ✅ FIX Bug A: Restaurar mensajes locales si existen para esta ruta
-        const savedLocalMessages = localMessagesMapRef.current.get(currentPath);
-        if (savedLocalMessages) {
-            setMessages(savedLocalMessages);
-            hasInteractedRef.current = true;
-        } else {
-            setMessages([]);
-            hasInteractedRef.current = false;
-        }
-        
+        setMessages([]);
         setIsTyping(false);
         setChatDocuments([]);
         creatingRef.current = null;
+
+        hasInteractedRef.current = false;
 
         const init = async () => {
             if (initialChatId) {
@@ -247,41 +234,33 @@ export default function Home({
     const handleUserQuestion = async (payload) => {
         if (!payload || typeof payload !== "object" || !("type" in payload)) return;
 
-        // ✅ FIX Bug A: Mensajes locales se persisten en el mapa
-        const isLocalMessage = payload.local === true;
-
-        if (!isLocalMessage && payload.chatId && payload.chatId !== chatId) {
+        if (payload.chatId && payload.chatId !== chatId) {
             setChatId(payload.chatId);
         }
 
         const { type, text, sources } = payload;
 
+        // ✅ V1 Fix: Registrar en sidebar con primer mensaje
         const firstInteraction = !hasInteractedRef.current;
 
         switch (type) {
             case "user":
-                // ✅ FIX Bug A: Usar flushSync para forzar renderizado inmediato
+                // ✅ V1 Fix: Añadir mensaje con flushSync para feedback inmediato
                 flushSync(() => {
-                    addMessage("user", text, { triggerChatUpdated: !isLocalMessage && firstInteraction });
+                    addMessage("user", text, { triggerChatUpdated: firstInteraction });
                 });
-                
-                // ✅ FIX Bug A: Persistir mensajes locales inmediatamente
-                if (isLocalMessage) {
-                    const currentPath = "new";
-                    const currentMessages = [...messages, { type: "user", text }];
-                    localMessagesMapRef.current.set(currentPath, currentMessages);
-                }
-                
-                if (!isLocalMessage) setIsTyping(true);
+                setIsTyping(true);
                 break;
 
             case "document":
+                // ✅ V1 Fix: Mostrar feedback inmediato de documento
                 flushSync(() => {
-                    addMessage("document", text, { triggerChatUpdated: !isLocalMessage && firstInteraction });
+                    addMessage("document", text, { triggerChatUpdated: firstInteraction });
                 });
                 break;
 
             case "ai":
+                // ✅ V2 Fix: Respuestas con sources procesadas correctamente
                 flushSync(() => {
                     setMessages((prev) => {
                         const last = prev[prev.length - 1];
@@ -300,24 +279,16 @@ export default function Home({
             case "system":
                 flushSync(() => {
                     addMessage(type === "system" ? "ai" : type, text, { 
-                        triggerChatUpdated: !isLocalMessage && firstInteraction 
+                        triggerChatUpdated: firstInteraction 
                     });
                 });
-                
-                // ✅ FIX Bug A: Persistir errores locales
-                if (isLocalMessage) {
-                    const currentPath = "new";
-                    const currentMessages = [...messages, { type, text }];
-                    localMessagesMapRef.current.set(currentPath, currentMessages);
-                }
-                
                 setIsTyping(false);
                 break;
 
             default:
                 flushSync(() => {
                     addMessage(payload.type || "system", text ?? "", { 
-                        triggerChatUpdated: !isLocalMessage && firstInteraction,
+                        triggerChatUpdated: firstInteraction,
                         sources
                     });
                 });

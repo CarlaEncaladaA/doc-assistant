@@ -638,6 +638,19 @@ class ChatDocumentsService:
                     "No documents have been uploaded to this chat session yet. Please upload a PDF document first."
                 )
 
+            # ✅ PUNTO 2: Ordenar documentos alfabéticamente por nombre para orden estable
+            # Esto garantiza que "resumen de cada documento" devuelva siempre en mismo orden
+            def get_doc_sort_key(doc_id: str) -> str:
+                try:
+                    meta = self.vector_store.get_document_metadata(chat_id, doc_id)
+                    if meta and meta.get("filename"):
+                        return meta["filename"].lower()
+                    return doc_id
+                except:
+                    return doc_id
+            
+            effective_doc_ids = sorted(effective_doc_ids, key=get_doc_sort_key)
+
             # 🎯 AJUSTADO: Parámetros más permisivos
             top_docs = getattr(settings, "FOLDER_TOP_DOCS", 15)  # De 10 a 15
             top_chunks = getattr(settings, "FOLDER_TOP_CHUNKS", 30)  # De 20 a 30
