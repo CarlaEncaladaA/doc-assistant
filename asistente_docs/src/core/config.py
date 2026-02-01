@@ -78,7 +78,7 @@ class Settings:
 
     # LLM params desde .env (antes estaban hardcodeados)
     LLM_TEMPERATURE: float = _env_float("LLM_TEMPERATURE", 0.1)
-    LLM_MAX_TOKENS: int = _env_int("LLM_MAX_TOKENS", 1500)  # ✅ Aumentado para resúmenes largos
+    LLM_MAX_TOKENS: int = _env_int("LLM_MAX_TOKENS", 800)
 
     # Opciones anti-alucinación (Ollama options)
     OLLAMA_TOP_P: float = _env_float("OLLAMA_TOP_P", 0.9)
@@ -93,11 +93,10 @@ class Settings:
 
     # ======================================================
     # LÍMITES PARA COLECCIONES Y CARPETAS
-    # ✅ FIX Bug B: Aumentados para soportar más documentos
     # ======================================================
     MAX_PDFS_PER_CHAT = _env_int("MAX_PDFS_PER_CHAT", 50)
-    FOLDER_TOP_DOCS = _env_int("FOLDER_TOP_DOCS", 50)  # ✅ Aumentado de 20 a 50
-    FOLDER_TOP_CHUNKS = _env_int("FOLDER_TOP_CHUNKS", 60)  # ✅ Aumentado de 40 a 60
+    FOLDER_TOP_DOCS = _env_int("FOLDER_TOP_DOCS", 20)
+    FOLDER_TOP_CHUNKS = _env_int("FOLDER_TOP_CHUNKS", 40)
 
     # ======================================================
     # FOLDER INGESTION - SECURE PATH CONFIG
@@ -118,6 +117,11 @@ class Settings:
     # Workers para paralelización
     MAX_PDF_WORKERS: int = 3            # PDFs procesados en paralelo
     MAX_RETRIEVER_WORKERS: int = 4      # Threads para cargar vector stores
+    
+    # Ya existentes (verificar que estén presentes)
+    FOLDER_TOP_DOCS: int = 10           # Ya deberías tenerlo
+    FOLDER_TOP_CHUNKS: int = 20         # Ya deberías tenerlo
+    UPLOAD_DIR: Path = Path("./uploads")  # Ya deberías tenerlo
 
     @classmethod
     def create_directories(cls) -> None:

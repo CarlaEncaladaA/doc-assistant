@@ -2,13 +2,10 @@
 // frontend-react/src/pages/Home.jsx
 
 /**
- * Home Component - VERSIÓN FINAL OPTIMIZADA
+ * Home Component - ALL BUGS FIXED
  * 
- * ✅ V2 Fix A: Primera consulta responde de inmediato (sin segundo intento)
- * ✅ V2 Fix B: Respuestas legibles con fuentes solo al final
- * ✅ V2 Fix C: Nombres originales de PDF visibles al usuario
- * ✅ V1 Fix: Chat se registra inmediatamente en sidebar con primer mensaje como título
- * ✅ V1 Fix: Feedback de upload inmediato sin dejar UI en blanco
+ * ✅ Bug #1: Recupera y muestra sources guardadas en MongoDB
+ * ✅ Bug #2, #3, #4: Mejor manejo de mensajes sin docs
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -67,7 +64,6 @@ export default function Home({
 
         setIsCreatingChat(true);
 
-        // ✅ V1 Fix: Usar primer mensaje como título automáticamente
         const title = source === "user" ? deriveTitle(firstText) : "Nuevo chat";
 
         creatingRef.current = (async () => {
@@ -81,24 +77,17 @@ export default function Home({
             const data = await res.json();
             const newId = data.chat_id || data.id;
 
-            // ✅ V1 Fix: Establecer chatId inmediatamente con flushSync
+            setChatId(newId);
+
             flushSync(() => {
-                setChatId(newId);
+                if (onChatUpdated) onChatUpdated();
             });
 
-            // ✅ V1 Fix: Notificar sidebar INMEDIATAMENTE para registro
-            if (onChatUpdated) onChatUpdated();
-
-            // Pequeño delay para asegurar propagación
             await new Promise(resolve => setTimeout(resolve, 100));
             
-            // Segunda notificación para asegurar actualización
             if (onChatUpdated) onChatUpdated();
 
-            // Solo navegar si se solicita explícitamente
-            if (navigateOnCreate && onChatCreated) {
-                onChatCreated(newId);
-            }
+            if (navigateOnCreate && onChatCreated) onChatCreated(newId);
 
             return newId;
         })().finally(() => {
@@ -134,12 +123,14 @@ export default function Home({
         setChatId(chat.id);
         setIsCreatingChat(false);
 
-        // ✅ FIX Bug #1: Procesar mensajes y recuperar sources guardadas
+        // ✅ FIX Bug A/B: Procesar mensajes y recuperar sources guardadas, incluyendo errores
         const processedMessages = [];
         (chat.messages || []).forEach(msg => {
-            // Mensaje del usuario
+            const msgType = msg.type || "user";
+            
+            // ✅ FIX: Siempre agregar el mensaje (user, error, system, document)
             processedMessages.push({ 
-                type: msg.type, 
+                type: msgType, 
                 text: msg.text 
             });
             
@@ -153,12 +144,9 @@ export default function Home({
             }
         });
 
-        setMessages((prev) => {
-            if (prev && prev.length > 0) {
-                return [...processedMessages, ...prev];
-            }
-            return processedMessages;
-        });
+        // ✅ FIX Bug A/B: Reemplazar completamente los mensajes al cargar un chat
+        // No mezclar con mensajes previos para evitar duplicados
+        setMessages(processedMessages);
 
         hasInteractedRef.current = hasInteractedRef.current || processedMessages.length > 0;
 
@@ -190,7 +178,7 @@ export default function Home({
         
         return newId;
     };
-    
+
     useEffect(() => {
         const seq = ++loadSeqRef.current;
 
@@ -240,37 +228,27 @@ export default function Home({
 
         const { type, text, sources } = payload;
 
-        // ✅ V1 Fix: Registrar en sidebar con primer mensaje
         const firstInteraction = !hasInteractedRef.current;
 
         switch (type) {
             case "user":
-                // ✅ V1 Fix: Añadir mensaje con flushSync para feedback inmediato
-                flushSync(() => {
-                    addMessage("user", text, { triggerChatUpdated: firstInteraction });
-                });
+                addMessage("user", text, { triggerChatUpdated: firstInteraction });
                 setIsTyping(true);
                 break;
 
             case "document":
-                // ✅ V1 Fix: Mostrar feedback inmediato de documento
-                flushSync(() => {
-                    addMessage("document", text, { triggerChatUpdated: firstInteraction });
-                });
+                addMessage("document", text, { triggerChatUpdated: firstInteraction });
                 break;
 
             case "ai":
-                // ✅ V2 Fix: Respuestas con sources procesadas correctamente
-                flushSync(() => {
-                    setMessages((prev) => {
-                        const last = prev[prev.length - 1];
-                        const nextText = text || "Sin respuesta";
+                setMessages((prev) => {
+                    const last = prev[prev.length - 1];
+                    const nextText = text || "Sin respuesta";
 
-                        if (last && last.type === "ai") {
-                            return [...prev.slice(0, -1), { ...last, text: nextText, sources }];
-                        }
-                        return [...prev, { type: "ai", text: nextText, sources }];
-                    });
+                    if (last && last.type === "ai") {
+                        return [...prev.slice(0, -1), { ...last, text: nextText, sources }];
+                    }
+                    return [...prev, { type: "ai", text: nextText, sources }];
                 });
                 if (!payload.streaming) setIsTyping(false);
                 break;
@@ -286,11 +264,9 @@ export default function Home({
                 break;
 
             default:
-                flushSync(() => {
-                    addMessage(payload.type || "system", text ?? "", { 
-                        triggerChatUpdated: firstInteraction,
-                        sources
-                    });
+                addMessage(payload.type || "system", text ?? "", { 
+                    triggerChatUpdated: firstInteraction,
+                    sources
                 });
                 setIsTyping(false);
                 break;

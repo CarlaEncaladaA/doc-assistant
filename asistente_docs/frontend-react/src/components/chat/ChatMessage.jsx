@@ -3,88 +3,55 @@
 /**
  * ChatMessage Component - FIXED VERSION
  * 
+ * ✅ Bug C: Muestra texto bien formateado con párrafos y listas
  * ✅ Bug #5: Separa respuesta de fuentes, muestra fuentes al final tipo Perplexity
- * ✅ Renderiza markdown básico (negritas, listas)
  */
 
 import SourcesCitation from "./SourcesCitation";
 
-/**
- * Renderiza texto con markdown básico (negritas y listas)
- */
+// ✅ FIX Bug C: Helper para renderizar texto con formato
 function FormattedText({ text }) {
     if (!text) return null;
     
     // Dividir por párrafos (doble salto de línea)
-    const paragraphs = text.split(/\n\n+/);
+    const paragraphs = text.split(/\n\n+/).filter(p => p.trim());
     
     return (
         <>
-            {paragraphs.map((para, pIdx) => {
-                const trimmed = para.trim();
-                if (!trimmed) return null;
-                
-                // Detectar si es una lista (líneas que empiezan con -, •, o números)
-                const lines = trimmed.split('\n');
+            {paragraphs.map((paragraph, idx) => {
+                // Verificar si es una lista (empieza con - o número)
+                const lines = paragraph.split('\n');
                 const isListBlock = lines.every(line => 
-                    /^(\s*[-•*]\s+|\s*\d+\.\s+)/.test(line) || !line.trim()
+                    /^[-•*]\s/.test(line.trim()) || 
+                    /^\d+[.)]\s/.test(line.trim()) ||
+                    line.trim() === ''
                 );
                 
-                if (isListBlock) {
+                if (isListBlock && lines.length > 1) {
+                    // Renderizar como lista
+                    const items = lines.filter(line => line.trim());
                     return (
-                        <ul key={pIdx} className="list-disc list-inside my-2 space-y-1">
-                            {lines.map((line, lIdx) => {
-                                const content = line.replace(/^(\s*[-•*]\s+|\s*\d+\.\s+)/, '').trim();
-                                if (!content) return null;
-                                return (
-                                    <li key={lIdx}>
-                                        <RenderBold text={content} />
-                                    </li>
-                                );
-                            })}
+                        <ul key={idx} className="list-disc list-inside mb-3 space-y-1">
+                            {items.map((item, itemIdx) => (
+                                <li key={itemIdx} className="text-inherit">
+                                    {item.replace(/^[-•*]\s*/, '').replace(/^\d+[.)]\s*/, '')}
+                                </li>
+                            ))}
                         </ul>
                     );
                 }
                 
-                // Párrafo normal con soporte para negritas
+                // Renderizar como párrafo normal
                 return (
-                    <p key={pIdx} className="mb-3">
-                        <RenderBold text={trimmed} />
+                    <p key={idx} className="mb-3 last:mb-0">
+                        {paragraph.split('\n').map((line, lineIdx) => (
+                            <span key={lineIdx}>
+                                {line}
+                                {lineIdx < paragraph.split('\n').length - 1 && <br />}
+                            </span>
+                        ))}
                     </p>
                 );
-            })}
-        </>
-    );
-}
-
-/**
- * Renderiza texto con negritas (**texto** → <strong>texto</strong>)
- */
-function RenderBold({ text }) {
-    if (!text) return null;
-    
-    // Patrón para detectar **texto** o __texto__
-    const parts = text.split(/(\*\*[^*]+\*\*|__[^_]+__)/g);
-    
-    return (
-        <>
-            {parts.map((part, idx) => {
-                // Si es un patrón de negrita
-                if (/^\*\*[^*]+\*\*$/.test(part)) {
-                    const content = part.slice(2, -2);
-                    return <strong key={idx} className="font-semibold">{content}</strong>;
-                }
-                if (/^__[^_]+__$/.test(part)) {
-                    const content = part.slice(2, -2);
-                    return <strong key={idx} className="font-semibold">{content}</strong>;
-                }
-                // Texto normal - preservar saltos de línea dentro del párrafo
-                return part.split('\n').map((line, lineIdx, arr) => (
-                    <span key={`${idx}-${lineIdx}`}>
-                        {line}
-                        {lineIdx < arr.length - 1 && <br />}
-                    </span>
-                ));
             })}
         </>
     );
@@ -167,18 +134,17 @@ export default function ChatMessage({ type, text, sources }) {
 
         const isWelcome = text === welcomeText;
 
-        // ✅ FIX Bug #5: Separar texto de fuentes
-        // Si el texto tiene la sección "---\n**Fuentes:**\n", quitarla
+        // ✅ FIX Bug C: Ya NO hay citas inline, el texto viene limpio
+        // Las fuentes vienen por separado en el prop 'sources'
         let mainText = text;
         let extractedSources = sources || [];
 
-        // Detectar si el backend incluyó fuentes en el texto
+        // Fallback: detectar si aún hay fuentes embebidas (por compatibilidad)
         const sourcesMarker = "\n\n---\n**Fuentes:**\n";
-        if (text.includes(sourcesMarker)) {
+        if (text && text.includes(sourcesMarker)) {
             const parts = text.split(sourcesMarker);
             mainText = parts[0].trim();
             
-            // Extraer fuentes del texto si no vienen en prop
             if (!extractedSources.length && parts[1]) {
                 extractedSources = parts[1]
                     .split("\n")
@@ -189,19 +155,18 @@ export default function ChatMessage({ type, text, sources }) {
 
         return (
             <div className={`flex mb-6 px-4 ${isWelcome ? "justify-center" : "justify-start"}`}>
-                <div 
-                    className={`max-w-[75%] ${isWelcome ? "text-center" : ""}`}
-                    style={{
-                        color: "var(--ai-text)",
-                        lineHeight: "1.55",
-                        fontSize: "0.97rem",
-                    }}
-                >
-                    {isWelcome ? (
-                        <p className="leading-relaxed">{mainText}</p>
-                    ) : (
+                <div className={`max-w-[75%] ${isWelcome ? "text-center" : ""}`}>
+                    <div
+                        className="leading-relaxed"
+                        style={{
+                            color: "var(--ai-text)",
+                            lineHeight: "1.6",
+                            fontSize: "0.97rem",
+                        }}
+                    >
+                        {/* ✅ FIX Bug C: Usar componente de formato */}
                         <FormattedText text={mainText} />
-                    )}
+                    </div>
                     
                     {/* ✅ FIX Bug #5: Mostrar fuentes al final con componente dedicado */}
                     {!isWelcome && extractedSources.length > 0 && (
