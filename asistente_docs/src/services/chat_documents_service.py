@@ -31,9 +31,7 @@ from ..core.chat_manager import ChatManager
 from ..utils.llm import LocalAPILLM
 
 
-# ============================================================
-# 🚀 OPTIMIZATION: LRU Cache with TTL for vector stores
-# ============================================================
+# Vector store cache with TTL
 class _VectorStoreCache:
     """LRU Cache with TTL to prevent unlimited memory growth"""
     
@@ -78,9 +76,7 @@ class _VectorStoreCache:
         return len(self._cache)
 
 
-# ============================================================
-# ✅ IMPROVED Retriever: Mejor contexto, menos falsos negativos
-# ============================================================
+# Improved retriever with better context
 try:
     from langchain_core.retrievers import BaseRetriever
 except Exception:
@@ -242,18 +238,9 @@ class MultiDocFAISSRetriever(BaseRetriever):
         # ✅ FIX Bug B: Detectar si el usuario quiere resumen de TODOS los documentos
         query_lower = query.lower()
         wants_all_docs = any(phrase in query_lower for phrase in [
-            "resumen de cada",
-            "resumen de todos",
-            "resume cada",
-            "resume todos",
-            "resumir cada",
-            "resumir todos",
-            "summary of each",
-            "summary of all",
-            "todos los documentos",
-            "cada documento",
-            "all documents",
-            "each document",
+            "resumen de cada", "resumen de todos", "resume cada", "resume todos",
+            "resumir cada", "resumir todos", "summary of each", "summary of all",
+            "todos los documentos", "cada documento", "all documents", "each document",
         ])
 
         # ---------
@@ -295,7 +282,6 @@ class MultiDocFAISSRetriever(BaseRetriever):
         
         # ✅ FIX Bug B: Si quiere resumen de todos, asegurar mínimo de chunks por doc
         if wants_all_docs:
-            # Para resumen de todos, al menos 2-3 chunks por documento
             per_doc = max(3, min(per_doc, 5))  # Entre 3 y 5 chunks por doc
         
         fetch_k = per_doc * max(2, int(self.fetch_k_multiplier))  # 🎯 Más chunks para elegir
@@ -341,25 +327,21 @@ class MultiDocFAISSRetriever(BaseRetriever):
         
         # ✅ FIX Bug B: Si quiere todos, asegurar representación de CADA documento
         if wants_all_docs:
-            # Estrategia: tomar al menos 2 chunks de CADA documento
             selected_docs = []
             doc_count_in_results = {}
-            min_per_doc = 3  # ✅ FIX Bug B: Mínimo chunks por doc para resumen de calidad
+            min_per_doc = 3  # ✅ Mínimo chunks por doc para resumen de calidad
             
             # Primera pasada: asegurar mínimo por cada documento
             for doc_id in candidate_doc_ids:
                 doc_chunks = [(d, s, did) for d, s, did in scored if did == doc_id]
-                # ✅ FIX Bug B: Orden determinístico (score + contenido inicial)
                 doc_chunks.sort(key=lambda x: (x[1], x[0].page_content[:50]))
                 
-                # Tomar los mejores chunks de este documento
                 for d, s, did in doc_chunks[:min_per_doc]:
                     selected_docs.append(d)
                     doc_count_in_results[did] = doc_count_in_results.get(did, 0) + 1
             
-            # Segunda pasada: agregar más chunks si hay espacio (hasta 50 total)
-            max_total = 60  # ✅ FIX Bug B: Más chunks para cubrir todos los docs
-            # ✅ FIX Bug B: Segunda pasada con orden determinístico
+            # Segunda pasada: agregar más chunks si hay espacio
+            max_total = 60  # ✅ Más chunks para cubrir todos los docs
             remaining_chunks = [(d, s, did) for d, s, did in scored if d not in selected_docs]
             remaining_chunks.sort(key=lambda x: (x[1], x[0].page_content[:50]))
             
@@ -420,9 +402,7 @@ class MultiDocFAISSRetriever(BaseRetriever):
         return await self.aget_relevant_documents(query)
 
 
-# ============================================================
-# 🚀 FIXED: Helper for parallel PDF processing
-# ============================================================
+# Helper for parallel PDF processing
 async def _process_single_pdf_task(
     file: UploadFile,
     chat_id: str,
@@ -438,12 +418,18 @@ async def _process_single_pdf_task(
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise ValueError(f"Only PDF files are supported: {file.filename}")
     
-    filename = re.sub(r"[^a-zA-Z0-9\._-]", "_", file.filename)
+    # ✅ FIX Bug D: Guardar nombre ORIGINAL para mostrar al usuario
+    # El file.filename ya viene limpio desde document_routes.py (clean_filename)
+    original_display_name = file.filename
+    
+    # Crear nombre seguro para almacenamiento interno (filesystem)
+    safe_filename = re.sub(r"[^a-zA-Z0-9\._-]", "_", original_display_name)
     
     if not doc_id:
         doc_id = f"doc_{uuid.uuid4().hex[:16]}"
     
-    pdf_path = session_pdf_dir / f"{doc_id}_{filename}"
+    # Usar nombre seguro para el archivo en disco
+    pdf_path = session_pdf_dir / f"{doc_id}_{safe_filename}"
     
     try:
         pdf_path.parent.mkdir(parents=True, exist_ok=True)
@@ -457,17 +443,19 @@ async def _process_single_pdf_task(
             chat_session_id=chat_id,
         )
         
+        # ✅ FIX Bug D: Usar nombre ORIGINAL para metadata visible
         vector_store.create_vector_store(
             session_id=chat_id,
             doc_id=doc_id,
             chunks=chunks,
-            filename=filename,
+            filename=original_display_name,  # Nombre original para mostrar
         )
         
+        # ✅ FIX Bug D: Usar nombre ORIGINAL en el registro del chat
         chat_manager.attach_document_to_chat(
             chat_id=chat_id,
             doc_id=doc_id,
-            filename=filename,
+            filename=original_display_name,  # Nombre original para mostrar
             chunks_created=len(chunks),
         )
         
@@ -480,7 +468,7 @@ async def _process_single_pdf_task(
         return {
             "status": "success",
             "document_id": doc_id,
-            "filename": filename,
+            "filename": original_display_name,  # ✅ Nombre original
             "chunks_created": len(chunks),
             "processing_time": time.time() - start_time,
             "error": None,
@@ -638,8 +626,7 @@ class ChatDocumentsService:
                     "No documents have been uploaded to this chat session yet. Please upload a PDF document first."
                 )
 
-            # ✅ PUNTO 2: Ordenar documentos alfabéticamente por nombre para orden estable
-            # Esto garantiza que "resumen de cada documento" devuelva siempre en mismo orden
+            # ✅ FIX Bug B: Ordenar documentos alfabéticamente para orden estable
             def get_doc_sort_key(doc_id: str) -> str:
                 try:
                     meta = self.vector_store.get_document_metadata(chat_id, doc_id)
@@ -677,17 +664,17 @@ class ChatDocumentsService:
                     "todos los documentos", "cada documento", "all documents", "each document",
                 ])
                 
-                # 🎯 MEJORADO: Prompt más flexible y con instrucciones de citas
+                # ✅ FIX Bug C: Prompt sin citas inline, con formato de fragmentos
                 doc_prompt = PromptTemplate(
                     input_variables=["page_content", "source"],
-                    template="[FUENTE: {source}]\n{page_content}\n",
+                    template="--- Fragmento de {source} ---\n{page_content}\n",
                 )
                 
                 # ✅ FIX Bug B: Prompt especial para resumir TODOS los documentos
                 if wants_summary_of_all:
                     num_docs = len(effective_doc_ids)
                     
-                    # Obtener nombres de todos los documentos para listarlos explícitamente
+                    # Obtener nombres de todos los documentos
                     doc_names = []
                     for doc_id in effective_doc_ids:
                         try:
@@ -699,7 +686,6 @@ class ChatDocumentsService:
                         except:
                             doc_names.append(f"Documento {doc_id[:8]}")
                     
-                    # Crear lista numerada de documentos
                     doc_list = "\n".join([f"{i+1}. {name}" for i, name in enumerate(doc_names)])
                     
                     prompt_template = (
@@ -710,11 +696,12 @@ class ChatDocumentsService:
                         
                         f"IMPORTANTE: Hay {num_docs} documentos. Debes dar un resumen de CADA UNO.\n\n"
                         
-                        "INSTRUCCIONES:\n"
+                        "INSTRUCCIONES DE FORMATO:\n"
                         "- Resume cada documento en 1-2 oraciones\n"
                         "- Usa el formato: número. Nombre: resumen\n"
                         "- NO omitas ningún documento\n"
-                        "- Si no tienes info de alguno, indica 'Sin información disponible'\n\n"
+                        "- Si no tienes info de alguno, indica 'Sin información disponible'\n"
+                        "- NO incluyas citas como [FUENTE: ...] dentro del texto\n\n"
                         
                         "CONTEXTO:\n"
                         "{context}\n\n"
@@ -727,14 +714,19 @@ class ChatDocumentsService:
                     prompt_template = (
                         "Eres un asistente experto en análisis de documentos PDF.\n\n"
                         
-                        "INSTRUCCIONES:\n"
+                        "INSTRUCCIONES DE FORMATO:\n"
+                        "1. Estructura tu respuesta en PÁRRAFOS CLAROS (sepáralos con líneas en blanco)\n"
+                        "2. Usa LISTAS con viñetas (-) cuando enumeres varios puntos\n"
+                        "3. NO incluyas citas como [FUENTE: ...] dentro del texto\n"
+                        "4. Las fuentes se agregarán automáticamente al final\n"
+                        "5. Escribe de forma clara y legible, NO en un solo bloque de texto\n\n"
+                        
+                        "INSTRUCCIONES DE CONTENIDO:\n"
                         "1. Lee CUIDADOSAMENTE todo el contexto proporcionado\n"
                         "2. Responde la pregunta usando la información del contexto\n"
                         "3. Si encuentras información relevante, responde de forma completa y detallada\n"
-                        "4. Incluye citas indicando [FUENTE: nombre_archivo] cuando sea relevante\n"
-                        "5. Si la información es parcial, di lo que encontraste y que falta más detalle\n"
-                        "6. SOLO di \"No se encontró información\" si REALMENTE no hay NADA relacionado\n"
-                        "7. Prioriza dar información útil aunque no sea 100% completa\n\n"
+                        "4. Si la información es parcial, di lo que encontraste\n"
+                        "5. SOLO di \"No se encontró información\" si REALMENTE no hay NADA relacionado\n\n"
                         
                         "CONTEXTO DISPONIBLE:\n"
                         "{context}\n\n"
@@ -742,7 +734,7 @@ class ChatDocumentsService:
                         "PREGUNTA DEL USUARIO:\n"
                         "{question}\n\n"
                         
-                        "RESPUESTA (en español, clara y completa):"
+                        "RESPUESTA (en español, bien estructurada en párrafos):"
                     )
                 
                 prompt = PromptTemplate(

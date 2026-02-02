@@ -1,9 +1,7 @@
 // frontend-react/src/components/layout/Sidebar.jsx
 
 /**
- * Sidebar Component - FIXED VERSION
- * 
- * ✅ Bug #1: Detecta chats nuevos inmediatamente con refreshToken
+ * Sidebar Component - Chat list and navigation
  */
 
 import {
@@ -23,11 +21,10 @@ export default function Sidebar({
     const navigate = useNavigate();
     const { chatId } = useParams();
     const location = useLocation();
-    
-    // id real desde la URL (funciona igual para /:id y detecta /new)
+
     const activeChatIdFromUrl = location.pathname.split("/").filter(Boolean)[0];
     const activeChatId = activeChatIdFromUrl === "new" ? null : activeChatIdFromUrl;
-    
+
     const [chats, setChats] = useState([]);
     const [loadingChats, setLoadingChats] = useState(false);
     const [error, setError] = useState(null);
@@ -35,17 +32,13 @@ export default function Sidebar({
     const btnBase =
         "w-full flex items-center gap-2 px-4 py-2 rounded-xl transition text-sm font-medium shadow-sm hover:opacity-90";
 
-    // ───────────────────────────────────────────────
-    // ✅ FIX Bug #1: Cargar lista de chats con cache-busting
-    // ───────────────────────────────────────────────
     const loadChats = useCallback(async () => {
         try {
             setLoadingChats(true);
             setError(null);
-            
-            // ✅ FIX: Agregar timestamp para evitar cache
+
             const cacheBuster = Date.now();
-            const res = await fetch(`${API_BASE}/chats?t=${cacheBuster}`, { 
+            const res = await fetch(`${API_BASE}/chats?t=${cacheBuster}`, {
                 cache: "no-store",
                 headers: {
                     'Cache-Control': 'no-cache, no-store, must-revalidate',

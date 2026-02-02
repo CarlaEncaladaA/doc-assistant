@@ -1,9 +1,6 @@
 # src/core/chat_manager.py
 """
-Orquesta el acceso al repositorio de chats (Mongo)
-
-✅ FIXED BUGS:
-- Bug #1: Ahora pasa 'sources' al repositorio para guardarlas
+Orchestrates access to chat repository (MongoDB)
 """
 
 from typing import Dict, Any, List, Optional
@@ -35,21 +32,21 @@ class ChatManager:
         deleted = self.repo.delete_chat(chat_id)
         if not deleted:
             return False
-        
+
         try:
             vector_dir = settings.VECTOR_DB_DIR / "chats" / chat_id
             if vector_dir.exists():
                 shutil.rmtree(vector_dir)
         except Exception as e:
             print(f"Warning: Failed to delete vector directory for {chat_id}: {e}")
-        
+
         try:
             upload_dir = settings.UPLOAD_DIR / "chats" / chat_id
             if upload_dir.exists():
                 shutil.rmtree(upload_dir)
         except Exception as e:
             print(f"Warning: Failed to delete upload directory for {chat_id}: {e}")
-        
+
         return True
 
     def rename_chat(self, chat_id: str, title: str) -> None:
@@ -86,9 +83,6 @@ class ChatManager:
         self.repo.update_chat_title(chat_id, title)
 
     def update_last_message(self, chat_id: str, ai_text: str, sources: List[str] = None) -> None:
-        """
-        ✅ FIX Bug #1: Ahora acepta 'sources' y las pasa al repositorio
-        """
         print(f"ChatManager.update_last_message called for chat {chat_id}")
         self.repo.update_last_message(chat_id, ai_text, sources)
         print("Last message updated in repository")

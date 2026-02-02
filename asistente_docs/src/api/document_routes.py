@@ -2,13 +2,9 @@
 
 """
 Chat-scoped document routes for upload, index, and query operations.
-
-✅ FIXED BUGS:
-- Bug #1: Guarda sources junto con ai_text
-- Bug #5.1: Post-procesa respuesta para mover citas al final
-- Bug #6: Limpia nombres de archivos (sin prefijos raros)
 """
 import json
+import os
 import shutil
 import time
 import uuid
@@ -41,70 +37,22 @@ chat_documents_service = ChatDocumentsService()
 DOC_STATUS: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
 
-# ✅ FIX Bug #5.1: Helper para post-procesar respuesta y mover citas al final
-# ✅ FIX Bug D: Helper para post-procesar respuesta - SOLO fuentes citadas
 def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     """
-    ✅ FIX Bug D: Extrae citas inline y muestra SOLO fuentes realmente citadas.
-    
-    Entrada:  "Texto con [FUENTE: doc.pdf] información."
-    Salida:   "Texto con información.\n\n---\nFuentes:\n1. doc.pdf"
+    Remove inline source citations from the answer text.
+    Sources are displayed separately in the frontend.
     """
-    # Patrón para detectar [FUENTE: archivo.pdf]
-    source_pattern = r'\[FUENTE:\s*([^\]]+)\]'
-    
-    # Extraer todas las fuentes mencionadas INLINE en el texto
-    inline_sources = re.findall(source_pattern, answer)
-    
-    # Eliminar las citas inline del texto
-    clean_answer = re.sub(source_pattern, '', answer)
-    
-    # Limpiar espacios extra
-    clean_answer = re.sub(r'\s+', ' ', clean_answer).strip()
-    clean_answer = re.sub(r' ([.,;:!?])', r'\1', clean_answer)  # Fix espacios antes de puntuación
-    
-    # ✅ FIX Bug D: Solo usar fuentes que fueron citadas inline (las que realmente se usaron)
-    if inline_sources:
-        # Usar solo las citadas inline, sin duplicados, en orden de aparición
-        actual_sources = list(dict.fromkeys(inline_sources))
-    else:
-        # ✅ FIX Bug D: Si no hay citas inline, NO mostrar fuentes
-        # Las sources del retriever no garantizan que se usaron en la respuesta
-        actual_sources = []
-    
-    # Si no hay fuentes, retornar texto limpio
-    if not actual_sources:
-        return clean_answer
-    
-    # Construir bloque de fuentes al final
-    sources_block = "\n\n---\n**Fuentes:**\n"
-    for idx, source in enumerate(actual_sources, 1):
-        # Limpiar nombre de archivo
-        clean_source = source.strip()
-        sources_block += f"{idx}. {clean_source}\n"
-    
-    return clean_answer + sources_block
+    # Remove [FUENTE: ...] patterns
+    clean_answer = re.sub(r'\[FUENTE:\s*[^\]]+\]', '', answer)
+    return clean_answer.strip()
 
 
-# ✅ FIX Bug #6: Helper para limpiar nombres de archivos
 def clean_filename(filename: str) -> str:
     """
-    Limpia el nombre del archivo removiendo prefijos raros.
-    
-    Entrada:  "PRUEBA3_NombreOriginal.pdf"
-    Salida:   "NombreOriginal.pdf"
+    Extract the original filename, removing path prefixes.
     """
-    # Remover prefijos tipo PRUEBA3_, TEST_, etc.
-    cleaned = re.sub(r'^[A-Z]+\d*_+', '', filename)
-    
-    # Si después de limpiar queda vacío, usar el original
-    if not cleaned or not cleaned.strip():
-        return filename
-    
-    # Remover caracteres no válidos pero mantener espacios, guiones, puntos
-    cleaned = re.sub(r'[^\w\s\.-]', '_', cleaned)
-    
-    return cleaned.strip()
+    import os
+    return os.path.basename(filename.replace('\\', '/')) or filename
 
 
 @router.post("/chats/{chat_id}/documents/upload")
@@ -117,18 +65,14 @@ async def upload_chat_document(
 ):
     """
     Upload and process a document for a specific chat.
-    
-    ✅ FIX Bug #6: Limpia nombre de archivo antes de procesar
     """
     try:
         if not file.filename.lower().endswith('.pdf'):
             raise HTTPException(status_code=400, detail="Only PDF files are supported")
 
-        # ✅ FIX Bug #6: Limpiar nombre de archivo
         original_filename = file.filename
         cleaned_filename = clean_filename(original_filename)
-        
-        # Crear nuevo UploadFile con nombre limpio
+
         file.filename = cleaned_filename
 
         result = await chat_documents_service.upload_and_index_pdf(
@@ -160,20 +104,16 @@ async def upload_chat_folder(
 ):
     """
     Upload and process multiple PDF documents for a specific chat.
-    
-    ✅ FIX Bug #6: Limpia nombres de archivos antes de procesar
     """
     try:
         if not files:
             raise HTTPException(status_code=400, detail="No files provided")
 
-        # ✅ FIX Bug #6: Limpiar nombres de todos los archivos
         cleaned_files = []
         for file in files:
             if not file.filename.lower().endswith('.pdf'):
                 raise HTTPException(status_code=400, detail=f"Only PDF files are supported. Invalid file: {file.filename}")
-            
-            # Limpiar nombre
+
             original_name = file.filename
             cleaned_name = clean_filename(original_name)
             file.filename = cleaned_name
@@ -225,26 +165,18 @@ async def list_chat_documents(chat_id: str):
 def query_chat_documents(chat_id: str, request: QueryRequest):
     """
     Query documents for a specific chat.
-    
-    ✅ FIX Bug #1: Guarda sources junto con ai_text
-    ✅ FIX Bug #5.1: Post-procesa respuesta para mover citas al final
     """
     try:
         chat_manager = ChatManager()
-        
+
         chat = chat_manager.get_chat(chat_id)
         if not chat:
             raise HTTPException(
                 status_code=404,
                 detail="Chat not found. Create a chat first (POST /chats) before querying documents.",
             )
-        
-        print(f"Saving user message to chat {chat_id}: {request.question[:50]}...")
-        chat_manager.add_message(chat_id, {
-            "type": "user",
-            "text": request.question,
-        })
-        print("User message saved successfully")
+
+        print(f"Processing query for chat {chat_id}: {request.question[:50]}...")
 
         result = chat_documents_service.query_chat_documents(
             chat_id=chat_id,
@@ -253,12 +185,10 @@ def query_chat_documents(chat_id: str, request: QueryRequest):
             k=request.k
         )
 
-        # ✅ FIX Bug #5.1: Post-procesar respuesta para mover citas al final
         raw_answer = result["answer"]
         sources = result.get("sources", [])
         processed_answer = post_process_answer_with_sources(raw_answer, sources)
 
-        # ✅ FIX Bug #1: Guardar tanto el answer como las sources
         print(f"Updating last message in chat {chat_id} with AI response and sources...")
         chat_manager.update_last_message(chat_id, processed_answer, sources)
         print("Last message and sources updated successfully")
@@ -272,18 +202,7 @@ def query_chat_documents(chat_id: str, request: QueryRequest):
         }
     except Exception as e:
         print(f"Error in query_chat_documents: {str(e)}")
-        try:
-            chat_manager = ChatManager()
-            chat_manager.add_message(chat_id, {
-                "type": "error",
-                "text": f"Error: {str(e)}",
-            })
-        except:
-            pass
-
         raise HTTPException(status_code=500, detail=f"Query failed: {str(e)}")
-
-
 @router.delete("/chats/{chat_id}/documents/{doc_id}")
 async def delete_chat_document(chat_id: str, doc_id: str):
     """Delete a document from a specific chat."""

@@ -93,11 +93,10 @@ class Settings:
 
     # ======================================================
     # LÍMITES PARA COLECCIONES Y CARPETAS
-    # ✅ FIX Bug B: Aumentados para soportar más documentos
     # ======================================================
     MAX_PDFS_PER_CHAT = _env_int("MAX_PDFS_PER_CHAT", 50)
-    FOLDER_TOP_DOCS = _env_int("FOLDER_TOP_DOCS", 50)  # ✅ Aumentado de 20 a 50
-    FOLDER_TOP_CHUNKS = _env_int("FOLDER_TOP_CHUNKS", 60)  # ✅ Aumentado de 40 a 60
+    FOLDER_TOP_DOCS = _env_int("FOLDER_TOP_DOCS", 50)   # ✅ Aumentado para soportar más documentos
+    FOLDER_TOP_CHUNKS = _env_int("FOLDER_TOP_CHUNKS", 60) # ✅ Aumentado para mejor cobertura
 
     # ======================================================
     # FOLDER INGESTION - SECURE PATH CONFIG

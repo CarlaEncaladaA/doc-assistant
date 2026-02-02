@@ -1,11 +1,7 @@
 //frontend-react/src/components/chat/SourcesCitation.jsx
 
 /**
- * SourcesCitation Component
- * 
- * ✅ FIX Bug #5: Muestra fuentes ordenadas al final tipo Perplexity
- * 
- * Diseño limpio con iconos y separación visual clara
+ * SourcesCitation Component - Display sources at the end of messages
  */
 
 import { FileText } from "lucide-react";
