@@ -19,7 +19,7 @@ import uuid
 import re
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
-from collections import OrderedDict
+from collections import OrderedDict, Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from fastapi import UploadFile, BackgroundTasks
@@ -589,7 +589,7 @@ class ChatDocumentsService:
                 per_doc_k=20,  # 🎯 20 en lugar de 16
                 top_docs=top_docs,
                 fetch_k_multiplier=4,  # 🎯 4 en lugar de 3
-                score_threshold=2.5,  # 🎯 2.5 en lugar de 1.25 (más permisivo)
+                score_threshold=1.8,  # 🎯 1.8 más estricto que 2.5
                 quick_k=10,  # 🎯 10 en lugar de 6
             )
 
@@ -604,13 +604,12 @@ class ChatDocumentsService:
                 prompt = PromptTemplate(
                     input_variables=["context", "question"],
                     template=(
-                        "Eres un asistente experto en análisis de documentos PDF.\n\n"
+                        "Eres un asistente experto en análisis de documentos PDF sobre resoluciones de abogacia.\n\n"
                         
                         "INSTRUCCIONES:\n"
                         "1. Lee CUIDADOSAMENTE todo el contexto proporcionado\n"
                         "2. Responde la pregunta usando la información del contexto\n"
                         "3. Si encuentras información relevante, responde de forma completa y detallada\n"
-                        "4. Incluye citas indicando [FUENTE: nombre_archivo] cuando sea relevante\n"
                         "5. Si la información es parcial, di lo que encontraste y que falta más detalle\n"
                         "6. SOLO di \"No se encontró información\" si REALMENTE no hay NADA relacionado\n"
                         "7. Prioriza dar información útil aunque no sea 100% completa\n\n"
@@ -649,6 +648,16 @@ class ChatDocumentsService:
                     f"(Se encontraron {len(source_docs)} fragmentos relevantes en los documentos)"
                 )
 
+            # ✅ FIX Bug #5: Solo incluir fuentes de documentos que aportaron chunks
+            # Contar chunks por documento
+            doc_chunk_counts = Counter(
+                (d.metadata or {}).get("filename", "Unknown") 
+                for d in source_docs
+            )
+            print(f"[DEBUG Bug #5] Chunks por documento:")
+            for filename, count in doc_chunk_counts.most_common():
+                print(f"  - {filename}: {count} chunks")
+            
             sources = sorted(list(set((d.metadata or {}).get("filename", "Unknown") for d in source_docs)))
 
             doc_ids_used = set(

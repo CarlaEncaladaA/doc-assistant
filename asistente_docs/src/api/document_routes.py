@@ -78,7 +78,7 @@ def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     return clean_answer + sources_block
 
 
-# ✅ FIX Bug #6: Helper para limpiar nombres de archivos
+# ✅ FIX Bug #4: Limpiar nombres de archivos
 def clean_filename(filename: str) -> str:
     """
     Limpia el nombre del archivo removiendo prefijos raros.
@@ -86,8 +86,21 @@ def clean_filename(filename: str) -> str:
     Entrada:  "PRUEBA3_NombreOriginal.pdf"
     Salida:   "NombreOriginal.pdf"
     """
-    # Remover prefijos tipo PRUEBA3_, TEST_, etc.
-    cleaned = re.sub(r'^[A-Z]+\d*_+', '', filename)
+    # ✅ MEJORADO: Remover cualquier patrón de prefijo común
+    # Patrones: WORD_DIGIT_, WORD_, DIGIT_WORD_, etc.
+    patterns = [
+        r'^[A-Z]+\d*_+',      # PRUEBA3_, TEST_
+        r'^\d+_+',             # 123_
+        r'^[A-Z]+_+',          # ABC_
+        r'^\w+\d+_+',          # test123_
+    ]
+    
+    cleaned = filename
+    for pattern in patterns:
+        cleaned = re.sub(pattern, '', cleaned, count=1)
+        # Si removió algo, detener
+        if cleaned != filename:
+            break
     
     # Si después de limpiar queda vacío, usar el original
     if not cleaned or not cleaned.strip():

@@ -288,6 +288,38 @@ export default function Home({
         }
     };
 
+    // AGREGAR después de línea 289 (después de refreshDocuments)
+    const refreshMessages = async () => {
+        if (!effectiveChatId) return;
+
+        try {
+            const res = await fetch(`${API_BASE}/chats/${effectiveChatId}`);
+            if (!res.ok) return;
+
+            const chat = await res.json();
+
+            const processedMessages = [];
+            (chat.messages || []).forEach(msg => {
+                processedMessages.push({ 
+                    type: msg.type, 
+                    text: msg.text 
+                });
+            
+                if (msg.ai_text) {
+                    processedMessages.push({ 
+                    type: "ai", 
+                    text: msg.ai_text,
+                    sources: msg.sources || []
+                    });
+                }
+            });
+
+            setMessages(processedMessages);
+        } catch (err) {
+            console.error("Error refrescando mensajes del chat", err);
+        }
+    };
+
     return (
         <div className="flex flex-col w-full h-full">
             <header className="px-6 pt-6 pb-4 border-b border-[var(--border-soft)] flex items-center justify-between">
@@ -332,6 +364,7 @@ export default function Home({
                     chatId={effectiveChatId}
                     disabled={isCreatingChat}
                     onDocumentsUpdated={refreshDocuments}
+                    onMessagesUpdated={refreshMessages} 
                     ensureChat={ensureChat}
                 />
             </footer>

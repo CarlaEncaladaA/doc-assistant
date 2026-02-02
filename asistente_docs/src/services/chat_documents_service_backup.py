@@ -1,4 +1,4 @@
-# src/services/chat_documents_service.py
+# src/services/chat_documents_service_backup.py
 """
 Chat-scoped document service for session-isolated PDF QA.
 Handles upload, indexing, and querying of documents within chat sessions.

@@ -20,6 +20,7 @@ export default function QueryBox({
   chatId,
   disabled,
   onDocumentsUpdated,
+  onMessagesUpdated,
   ensureChat
 }) {
   const { queryDocuments, uploadDocument, listChatDocuments } = useApi();
@@ -32,6 +33,7 @@ export default function QueryBox({
   const [folderChatId, setFolderChatId] = useState(null);
 
   const [cachedDocs, setCachedDocs] = useState([]);
+  const [docsLoaded, setDocsLoaded] = useState(false);  
   const cachedDocsRef = useRef([]);
 
   const canInteract = !disabled;
@@ -40,9 +42,12 @@ export default function QueryBox({
     if (!chatId) {
       setCachedDocs([]);
       cachedDocsRef.current = [];
+      setDocsLoaded(true); // ✅ Marcamos como cargado aunque esté vacío
       return;
     }
 
+    setDocsLoaded(false); // ✅ Marcamos como "cargando"
+    
     const loadDocs = async () => {
       try {
         const chatDocs = await listChatDocuments(chatId);
@@ -56,6 +61,8 @@ export default function QueryBox({
         console.error("Error loading cached docs:", err);
         setCachedDocs([]);
         cachedDocsRef.current = [];
+      } finally {
+        setDocsLoaded(true); // ✅ Marcamos como cargado
       }
     };
 
@@ -69,6 +76,12 @@ export default function QueryBox({
     e?.preventDefault();
     const trimmed = question.trim();
     if (!trimmed) return;
+
+    // ✅ NUEVO: Esperar a que terminen de cargar los docs
+    if (!docsLoaded) {
+      console.log("Waiting for documents to load...");
+      return;
+    }
 
     // ✅ FIX Bug #3: Crear chat PRIMERO, ANTES de validar
     let effectiveChatId = chatId;
@@ -182,23 +195,14 @@ export default function QueryBox({
         return;
       }
 
-      onSend({
-        type: "ai",
-        text: `📄 Procesando "${file.name}": Extrayendo texto → Creando chunks → Generando embeddings → Indexando en FAISS...`,
-        chatId: effectiveChatId,
-      });
-
       setCachedDocs((prev) => [...prev, docId]);
       cachedDocsRef.current = [...cachedDocsRef.current, docId];
 
       if (onDocumentsUpdated) onDocumentsUpdated();
+      if (onMessagesUpdated) onMessagesUpdated(); 
 
       setPendingDocs((prev) => Math.max(0, prev - 1));
-      onSend({
-        type: "ai",
-        text: `Documento "${file.name}" listo.\n\nIndexación: PDF → Texto → ${data.chunks_created ?? "N"} chunks → Embeddings → FAISS`,
-        chatId: effectiveChatId,
-      });
+      
     } catch (err) {
       setPendingDocs((prev) => Math.max(0, prev - 1));
       console.error("Error uploading document:", err);

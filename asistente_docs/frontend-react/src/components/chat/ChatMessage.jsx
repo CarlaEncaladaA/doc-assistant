@@ -109,7 +109,7 @@ export default function ChatMessage({ type, text, sources }) {
             <div className={`flex mb-6 px-4 ${isWelcome ? "justify-center" : "justify-start"}`}>
                 <div className={`max-w-[75%] ${isWelcome ? "text-center" : ""}`}>
                     <p
-                        className="leading-relaxed whitespace-pre-wrap"
+                        className="leading-relaxed whitespace-pre-wrap mb-3"  // ✅ AGREGAR mb-3
                         style={{
                             color: "var(--ai-text)",
                             lineHeight: "1.55",
@@ -119,9 +119,11 @@ export default function ChatMessage({ type, text, sources }) {
                         {mainText}
                     </p>
                     
-                    {/* ✅ FIX Bug #5: Mostrar fuentes al final con componente dedicado */}
+                    {/* Fuentes al final con margen superior */}
                     {!isWelcome && extractedSources.length > 0 && (
-                        <SourcesCitation sources={extractedSources} />
+                        <div className="mt-2">  // ✅ AGREGAR wrapper con margen
+                            <SourcesCitation sources={extractedSources} />
+                        </div>
                     )}
                 </div>
             </div>
