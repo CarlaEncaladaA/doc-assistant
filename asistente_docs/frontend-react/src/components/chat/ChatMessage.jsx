@@ -1,33 +1,43 @@
 //frontend-react/src/components/chat/ChatMessage.jsx
 
 /**
- * ChatMessage Component - Message display with formatting
+ * ChatMessage Component - FIXED VERSION
+ * 
+ * ✅ Bug #5: Separa respuesta de fuentes, muestra fuentes al final tipo Perplexity
+ * ✅ Renderiza markdown básico (negritas, listas)
  */
 
 import SourcesCitation from "./SourcesCitation";
 
+/**
+ * Renderiza texto con markdown básico (negritas y listas)
+ */
 function FormattedText({ text }) {
     if (!text) return null;
-
-    const paragraphs = text.split(/\n\n+/).filter(p => p.trim());
-
+    
+    // Dividir por párrafos (doble salto de línea)
+    const paragraphs = text.split(/\n\n+/);
+    
     return (
         <>
-            {paragraphs.map((paragraph, idx) => {
-                // Verificar si es una lista (empieza con - o número)
-                const lines = paragraph.split('\n');
+            {paragraphs.map((para, pIdx) => {
+                const trimmed = para.trim();
+                if (!trimmed) return null;
+                
+                // Detectar si es una lista (líneas que empiezan con -, •, o números)
+                const lines = trimmed.split('\n');
                 const isListBlock = lines.every(line => 
                     /^(\s*[-•*]\s+|\s*\d+\.\s+)/.test(line) || !line.trim()
                 );
                 
                 if (isListBlock) {
                     return (
-                        <ul key={idx} className="list-disc list-inside mb-3 space-y-1">
-                            {lines.map((item, itemIdx) => {
-                                const content = item.replace(/^(\s*[-•*]\s+|\s*\d+\.\s+)/, '').trim();
+                        <ul key={pIdx} className="list-disc list-inside my-2 space-y-1">
+                            {lines.map((line, lIdx) => {
+                                const content = line.replace(/^(\s*[-•*]\s+|\s*\d+\.\s+)/, '').trim();
                                 if (!content) return null;
                                 return (
-                                    <li key={itemIdx} className="text-inherit">
+                                    <li key={lIdx}>
                                         <RenderBold text={content} />
                                     </li>
                                 );
@@ -36,10 +46,10 @@ function FormattedText({ text }) {
                     );
                 }
                 
-                // Renderizar como párrafo normal con soporte para negritas
+                // Párrafo normal con soporte para negritas
                 return (
-                    <p key={idx} className="mb-3 last:mb-0">
-                        <RenderBold text={paragraph} />
+                    <p key={pIdx} className="mb-3">
+                        <RenderBold text={trimmed} />
                     </p>
                 );
             })}
@@ -59,6 +69,7 @@ function RenderBold({ text }) {
     return (
         <>
             {parts.map((part, idx) => {
+                // Si es un patrón de negrita
                 if (/^\*\*[^*]+\*\*$/.test(part)) {
                     const content = part.slice(2, -2);
                     return <strong key={idx} className="font-semibold">{content}</strong>;
@@ -85,7 +96,9 @@ export default function ChatMessage({ type, text, sources }) {
     const isError = type === "error";
     const isAI = type === "ai";
 
-    // User message
+    // ============================
+    // 📌 MENSAJE DEL USUARIO
+    // ============================
     if (isUser) {
         return (
             <div className="flex justify-end mb-3 px-4">
@@ -103,7 +116,9 @@ export default function ChatMessage({ type, text, sources }) {
         );
     }
 
-    // Document message
+    // ============================
+    // 📄 DOCUMENTO CARGADO
+    // ============================
     if (isDocument) {
         return (
             <div className="flex justify-start mb-3 px-4">
@@ -122,7 +137,9 @@ export default function ChatMessage({ type, text, sources }) {
         );
     }
 
-    // Error message
+    // ============================
+    // ❌ ERROR
+    // ============================
     if (isError) {
         return (
             <div className="flex justify-start mb-4 px-4">
@@ -141,21 +158,27 @@ export default function ChatMessage({ type, text, sources }) {
         );
     }
 
-    // AI response
+    // ============================
+    // 🤖 RESPUESTA DEL MODELO
+    // ============================
     if (isAI) {
         const welcomeText =
             "¡Hola! Pregunta sobre tus PDFs o conecta una carpeta para analizarlos.";
 
         const isWelcome = text === welcomeText;
 
+        // ✅ FIX Bug #5: Separar texto de fuentes
+        // Si el texto tiene la sección "---\n**Fuentes:**\n", quitarla
         let mainText = text;
         let extractedSources = sources || [];
 
+        // Detectar si el backend incluyó fuentes en el texto
         const sourcesMarker = "\n\n---\n**Fuentes:**\n";
-        if (text && text.includes(sourcesMarker)) {
+        if (text.includes(sourcesMarker)) {
             const parts = text.split(sourcesMarker);
             mainText = parts[0].trim();
-
+            
+            // Extraer fuentes del texto si no vienen en prop
             if (!extractedSources.length && parts[1]) {
                 extractedSources = parts[1]
                     .split("\n")
@@ -179,6 +202,8 @@ export default function ChatMessage({ type, text, sources }) {
                     ) : (
                         <FormattedText text={mainText} />
                     )}
+                    
+                    {/* ✅ FIX Bug #5: Mostrar fuentes al final con componente dedicado */}
                     {!isWelcome && extractedSources.length > 0 && (
                         <SourcesCitation sources={extractedSources} />
                     )}
