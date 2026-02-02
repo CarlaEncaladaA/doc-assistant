@@ -2,10 +2,7 @@
 // frontend-react/src/pages/Home.jsx
 
 /**
- * Home Component - ALL BUGS FIXED
- * 
- * ✅ Bug #1: Recupera y muestra sources guardadas en MongoDB
- * ✅ Bug #2, #3, #4: Mejor manejo de mensajes sin docs
+ * Home Component - Main chat interface
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -29,8 +26,6 @@ export default function Home({
     const [chatId, setChatId] = useState(null);
     const [isCreatingChat, setIsCreatingChat] = useState(false);
 
-    const [autoScroll] = useState(true);
-
     const [chatDocuments, setChatDocuments] = useState([]);
     const [showDocsModal, setShowDocsModal] = useState(false);
 
@@ -40,20 +35,16 @@ export default function Home({
     const creatingRef = useRef(null);
     const hasInteractedRef = useRef(false);
 
-    const loadSeqRef = useRef(0);
-
     useEffect(() => {
-        if (!autoScroll) return;
         if (messagesEndRef.current) {
-        messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+            messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
         }
-    }, [messages, autoScroll]);
+    }, [messages]);
 
     const deriveTitle = (text) => {
-        const t = (text || "").trim();
-        if (!t) return "Nuevo chat";
-        const words = t.replace(/\s+/g, " ").split(" ").slice(0, 7).join(" ");
-        return words.length > 40 ? words.slice(0, 40).trim() + "…" : words;
+        const trimmed = (text || "").trim();
+        if (!trimmed) return "Nuevo chat";
+        return trimmed.length > 40 ? trimmed.slice(0, 40) + "…" : trimmed;
     };
 
 
@@ -79,14 +70,7 @@ export default function Home({
 
             setChatId(newId);
 
-            // ✅ Establecer chatId y notificar sidebar inmediatamente
-            flushSync(() => {
-                if (onChatUpdated) onChatUpdated();
-            });
-
-            await new Promise(resolve => setTimeout(resolve, 100));
-            
-            // Segunda notificación para asegurar actualización
+            // Notify sidebar of chat creation
             if (onChatUpdated) onChatUpdated();
 
             // Solo navegar si se solicita explícitamente
@@ -103,103 +87,82 @@ export default function Home({
         return creatingRef.current;
     };
 
-    const loadExistingChat = async (id, seq) => {
+    const loadExistingChat = async (id) => {
         try {
-        const res = await fetch(`${API_BASE}/chats/${id}`);
-        if (!res.ok) {
-            console.error("No se pudo cargar el chat:", res.status, res.statusText);
-            
-            flushSync(() => {
-                setMessages([{
-                    type: "error",
-                    text: `Error al cargar el chat (HTTP ${res.status}). Es posible que el chat no exista o haya un problema de conexión.`
-                }]);
-            });
-            
-            hasInteractedRef.current = true;
-            setIsCreatingChat(false);
-            return;
-        }
-
-        const chat = await res.json();
-
-        if (loadSeqRef.current !== seq) return;
-
-        setChatId(chat.id);
-        setIsCreatingChat(false);
-
-        // ✅ FIX Bug A/B: Procesar mensajes y recuperar sources guardadas, incluyendo errores
-        const processedMessages = [];
-        (chat.messages || []).forEach(msg => {
-            const msgType = msg.type || "user";
-            
-            // ✅ FIX: Siempre agregar el mensaje (user, error, system, document)
-            processedMessages.push({ 
-                type: msgType, 
-                text: msg.text 
-            });
-            
-            // Respuesta del AI con sources (si existen)
-            if (msg.ai_text) {
-                processedMessages.push({ 
-                    type: "ai", 
-                    text: msg.ai_text,
-                    sources: msg.sources || []  // ✅ Recuperar sources de MongoDB
+            const res = await fetch(`${API_BASE}/chats/${id}`);
+            if (!res.ok) {
+                console.error("No se pudo cargar el chat:", res.status, res.statusText);
+                
+                flushSync(() => {
+                    setMessages([{
+                        type: "error",
+                        text: `Error al cargar el chat (HTTP ${res.status}). Es posible que el chat no exista o haya un problema de conexión.`
+                    }]);
                 });
+                
+                hasInteractedRef.current = true;
+                setIsCreatingChat(false);
+                return;
             }
-        });
 
-        // ✅ FIX Bug A/B: Reemplazar completamente los mensajes al cargar un chat
-        // No mezclar con mensajes previos para evitar duplicados
-        setMessages(processedMessages);
+            const chat = await res.json();
 
-        hasInteractedRef.current = hasInteractedRef.current || processedMessages.length > 0;
+            setChatId(chat.id);
+            setIsCreatingChat(false);
 
-        try {
-            const docsRes = await fetch(`${API_BASE}/chats/${chat.id}/documents`);
-            if (docsRes.ok) {
-                const docsData = await docsRes.json();
-                setChatDocuments(docsData.documents || []);
-            } else {
+            // Process messages
+            const processedMessages = [];
+            (chat.messages || []).forEach(msg => {
+                const msgType = msg.type || "user";
+                processedMessages.push({ 
+                    type: msgType, 
+                    text: msg.text 
+                });
+                
+                if (msg.ai_text) {
+                    processedMessages.push({ 
+                        type: "ai", 
+                        text: msg.ai_text,
+                        sources: msg.sources || []
+                    });
+                }
+            });
+
+            setMessages(processedMessages);
+            hasInteractedRef.current = hasInteractedRef.current || processedMessages.length > 0;
+
+            // Load documents
+            try {
+                const docsRes = await fetch(`${API_BASE}/chats/${chat.id}/documents`);
+                if (docsRes.ok) {
+                    const docsData = await docsRes.json();
+                    setChatDocuments(docsData.documents || []);
+                } else {
+                    setChatDocuments([]);
+                }
+            } catch (err) {
+                console.error("Error cargando documentos del chat", err);
                 setChatDocuments([]);
             }
         } catch (err) {
-            console.error("Error cargando documentos del chat", err);
-            setChatDocuments([]);
+            console.error("Error al cargar chat existente", err);
         }
-        } catch (err) {
-        console.error("Error al cargar chat existente", err);
-        }
-    };
-
-    const createNewChat = async () => {
-        const newId = crypto.randomUUID();
-        setChatId(newId);
-        setMessages([]);
-        setChatDocuments([]);
-        setIsCreatingChat(false);
-
-        if (onChatCreated) onChatCreated(newId);
-        
-        return newId;
     };
 
     useEffect(() => {
-        const seq = ++loadSeqRef.current;
-
         setMessages([]);
         setIsTyping(false);
         setChatDocuments([]);
         creatingRef.current = null;
-
         hasInteractedRef.current = false;
 
         const init = async () => {
             if (initialChatId) {
                 setChatId(initialChatId);
-                await loadExistingChat(initialChatId, seq);
+                await loadExistingChat(initialChatId);
             } else {
-                setChatId(null);
+                // For "/new" route, automatically create a new chat
+                await ensureChat({ source: "page_load", navigateOnCreate: false });
             }
         };
 

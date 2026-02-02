@@ -1,21 +1,16 @@
 //frontend-react/src/components/chat/ChatMessage.jsx
 
 /**
- * ChatMessage Component - FIXED VERSION
- * 
- * ✅ Bug C: Muestra texto bien formateado con párrafos y listas
- * ✅ Bug #5: Separa respuesta de fuentes, muestra fuentes al final tipo Perplexity
+ * ChatMessage Component - Message display with formatting
  */
 
 import SourcesCitation from "./SourcesCitation";
 
-// ✅ FIX Bug C: Helper para renderizar texto con formato
 function FormattedText({ text }) {
     if (!text) return null;
-    
-    // Dividir por párrafos (doble salto de línea)
+
     const paragraphs = text.split(/\n\n+/).filter(p => p.trim());
-    
+
     return (
         <>
             {paragraphs.map((paragraph, idx) => {
@@ -90,9 +85,7 @@ export default function ChatMessage({ type, text, sources }) {
     const isError = type === "error";
     const isAI = type === "ai";
 
-    // ============================
-    // 📌 MENSAJE DEL USUARIO
-    // ============================
+    // User message
     if (isUser) {
         return (
             <div className="flex justify-end mb-3 px-4">
@@ -110,9 +103,7 @@ export default function ChatMessage({ type, text, sources }) {
         );
     }
 
-    // ============================
-    // 📄 DOCUMENTO CARGADO
-    // ============================
+    // Document message
     if (isDocument) {
         return (
             <div className="flex justify-start mb-3 px-4">
@@ -131,9 +122,7 @@ export default function ChatMessage({ type, text, sources }) {
         );
     }
 
-    // ============================
-    // ❌ ERROR
-    // ============================
+    // Error message
     if (isError) {
         return (
             <div className="flex justify-start mb-4 px-4">
@@ -152,26 +141,21 @@ export default function ChatMessage({ type, text, sources }) {
         );
     }
 
-    // ============================
-    // 🤖 RESPUESTA DEL MODELO
-    // ============================
+    // AI response
     if (isAI) {
         const welcomeText =
             "¡Hola! Pregunta sobre tus PDFs o conecta una carpeta para analizarlos.";
 
         const isWelcome = text === welcomeText;
 
-        // ✅ FIX Bug C: Ya NO hay citas inline, el texto viene limpio
-        // Las fuentes vienen por separado en el prop 'sources'
         let mainText = text;
         let extractedSources = sources || [];
 
-        // Fallback: detectar si aún hay fuentes embebidas (por compatibilidad)
         const sourcesMarker = "\n\n---\n**Fuentes:**\n";
         if (text && text.includes(sourcesMarker)) {
             const parts = text.split(sourcesMarker);
             mainText = parts[0].trim();
-            
+
             if (!extractedSources.length && parts[1]) {
                 extractedSources = parts[1]
                     .split("\n")
@@ -195,8 +179,6 @@ export default function ChatMessage({ type, text, sources }) {
                     ) : (
                         <FormattedText text={mainText} />
                     )}
-                    
-                    {/* ✅ FIX Bug #5: Mostrar fuentes al final con componente dedicado */}
                     {!isWelcome && extractedSources.length > 0 && (
                         <SourcesCitation sources={extractedSources} />
                     )}

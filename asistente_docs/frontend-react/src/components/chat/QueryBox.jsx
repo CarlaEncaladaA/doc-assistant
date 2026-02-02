@@ -1,10 +1,7 @@
 //frontend-react/src/components/chat/QueryBox.jsx
 
 /**
- * QueryBox Component - ALL BUGS FIXED
- * 
- * ✅ Bug A/B: Mensajes se persisten inmediatamente al backend
- * ✅ Bug #7: Modal no se cierra automáticamente al crear chat
+ * QueryBox Component - Message input and document upload interface
  */
 
 import { useState, useEffect, useRef } from "react";
@@ -17,7 +14,6 @@ import { useApi } from "../../hooks/useApi";
 
 const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
-// ✅ FIX Bug A/B: Helper to persist messages to backend
 const persistMessage = async (chatId, type, text) => {
   if (!chatId) return;
   try {
@@ -39,23 +35,26 @@ export default function QueryBox({
   ensureChat
 }) {
   const { queryDocuments, uploadDocument, listChatDocuments } = useApi();
-  const [question, setQuestion] = useState("");
-  const [showMenu, setShowMenu] = useState(false);
-  const [showUpload, setShowUpload] = useState(false);
-  const [showFolderModal, setShowFolderModal] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [pendingDocs, setPendingDocs] = useState(0);
-  const [folderChatId, setFolderChatId] = useState(null);
 
-  const [cachedDocs, setCachedDocs] = useState([]);
-  const cachedDocsRef = useRef([]);
+  const isSubmittingRef = useRef(false);
 
-  const canInteract = !disabled;
+  // Consolidated state
+  const [state, setState] = useState({
+    question: "",
+    showMenu: false,
+    showUpload: false,
+    showFolderModal: false,
+    loading: false,
+    pendingDocs: 0,
+    folderChatId: null,
+    cachedDocs: []
+  });
+
+  const canInteract = !disabled && !state.loading && state.pendingDocs === 0;
 
   useEffect(() => {
     if (!chatId) {
-      setCachedDocs([]);
-      cachedDocsRef.current = [];
+      setState(prev => ({ ...prev, cachedDocs: [] }));
       return;
     }
 
@@ -65,152 +64,96 @@ export default function QueryBox({
         const docIds = (chatDocs.documents || [])
           .map((doc) => doc.document_id || doc.doc_id || doc.id)
           .filter(Boolean);
-        
-        setCachedDocs(docIds);
-        cachedDocsRef.current = docIds;
+
+        setState(prev => ({ ...prev, cachedDocs: docIds }));
       } catch (err) {
         console.error("Error loading cached docs:", err);
-        setCachedDocs([]);
-        cachedDocsRef.current = [];
+        setState(prev => ({ ...prev, cachedDocs: [] }));
       }
     };
 
     loadDocs();
   }, [chatId, listChatDocuments]);
 
-  // =============================
-  //   ENVIAR MENSAJE NORMAL
-  // =============================
-  const send = async (e) => {
-    e?.preventDefault();
-    const trimmed = question.trim();
-    if (!trimmed) return;
+  const getEffectiveChatId = async (source = "user", firstText = "") => {
+    if (chatId) return chatId;
 
-    // ✅ FIX Bug A/B: Crear chat PRIMERO, ANTES de validar
-    let effectiveChatId = chatId;
-    
-    if (!effectiveChatId && typeof ensureChat === "function") {
-      try {
-        effectiveChatId = await ensureChat({ 
-          source: "user", 
-          firstText: trimmed, 
-          navigateOnCreate: true 
-        });
-      } catch (err) {
-        console.error("Error creating chat:", err);
-        return;
-      }
-    }
-
-    if (!effectiveChatId) {
-      console.error("Could not create or get chat ID");
-      return;
-    }
-
-    // ✅ FIX Bug A/B: Mostrar mensaje del usuario localmente Y persistir en backend
-    flushSync(() => {
-      onSend({ type: "user", text: trimmed, chatId: effectiveChatId });
-    });
-    setQuestion("");
-    
-    // Persistir mensaje del usuario en backend inmediatamente
-    await persistMessage(effectiveChatId, "user", trimmed);
-
-    // ✅ FIX Bug A/B: Validar DESPUÉS de guardar mensaje
-    const hasDocs = cachedDocsRef.current.length > 0 || pendingDocs > 0;
-
-    if (!hasDocs) {
-      const errorText = "⚠️ No hay documentos cargados. Por favor, sube un PDF o conecta una carpeta primero.";
-      
-      // Mostrar alerta localmente
-      flushSync(() => {
-        onSend({
-          type: "error",
-          text: errorText,
-          chatId: effectiveChatId,
-        });
-      });
-      
-      // ✅ FIX Bug A/B: Persistir el error en backend para que aparezca al volver
-      await persistMessage(effectiveChatId, "error", errorText);
-      return;
-    }
-
-    // Si hay PDFs en procesamiento
-    if (pendingDocs > 0) {
-      const pendingText = `Aún estoy procesando ${pendingDocs} documento(s). Espera a que termine y vuelve a preguntar.`;
-      
-      flushSync(() => {
-        onSend({
-          type: "system",
-          text: pendingText,
-          chatId: effectiveChatId,
-        });
-      });
-      
-      // Persistir en backend
-      await persistMessage(effectiveChatId, "system", pendingText);
-      return;
-    }
-
-    // Proceder con query
-    setLoading(true);
+    if (typeof ensureChat !== "function") return null;
 
     try {
-      const docIds = cachedDocsRef.current;
-      // ✅ FIX Bug A/B: El backend NO guardará el mensaje del usuario porque ya lo hicimos arriba
-      const data = await queryDocuments(effectiveChatId, trimmed, docIds);
-      
-      // Backend ya procesó las fuentes al final
-      onSend({ 
-        type: "ai", 
-        text: data.answer || "Sin respuesta generada.",
-        sources: data.sources || [],
-        chatId: effectiveChatId 
-      });
+      return await ensureChat({ source, firstText, navigateOnCreate: false });
     } catch (err) {
-      console.error("Error querying documents:", err);
-      
-      const errorText = err.message || "No se pudo conectar al servidor.";
-      
-      flushSync(() => {
-        onSend({
-          type: "error",
-          text: errorText,
-          chatId: effectiveChatId,
-        });
-      });
-      
-      // Persistir error
-      await persistMessage(effectiveChatId, "error", errorText);
-    } finally {
-      setLoading(false);
+      console.error("Error creating chat:", err);
+      return null;
     }
   };
 
-  // =============================
-  //   SUBIR PDF REAL
-  // =============================
+  const sendMessage = (type, text, chatId) => {
+    flushSync(() => onSend({ type, text, chatId }));
+    persistMessage(chatId, type, text);
+  };
+
+  const send = async (e) => {
+    e.preventDefault(); // Always prevent default form submission
+    const trimmed = state.question.trim();
+    if (!trimmed || isSubmittingRef.current) return;
+
+    isSubmittingRef.current = true;
+
+    try {
+      const effectiveChatId = await getEffectiveChatId("user", trimmed);
+      if (!effectiveChatId) return;
+
+      setState(prev => ({ ...prev, question: "" }));
+      await sendMessage("user", trimmed, effectiveChatId);
+
+      const hasDocs = state.cachedDocs.length > 0 || state.pendingDocs > 0;
+
+      if (!hasDocs) {
+        const errorText = "⚠️ No hay documentos cargados. Por favor, sube un PDF o conecta una carpeta primero.";
+        await sendMessage("error", errorText, effectiveChatId);
+        return;
+      }
+
+      if (state.pendingDocs > 0) {
+        const pendingText = `Aún estoy procesando ${state.pendingDocs} documento(s). Espera a que termine y vuelve a preguntar.`;
+        await sendMessage("system", pendingText, effectiveChatId);
+        return;
+      }
+
+      setState(prev => ({ ...prev, loading: true }));
+
+      try {
+        const data = await queryDocuments(effectiveChatId, trimmed, state.cachedDocs);
+        onSend({
+          type: "ai",
+          text: data.answer || "Sin respuesta generada.",
+          sources: data.sources || [],
+          chatId: effectiveChatId
+        });
+      } catch (err) {
+        console.error("Error querying documents:", err);
+        const errorText = err.message || "No se pudo conectar al servidor.";
+        await sendMessage("error", errorText, effectiveChatId);
+      } finally {
+        setState(prev => ({ ...prev, loading: false }));
+      }
+    } catch (error) {
+      console.error("Error in send function:", error);
+      setState(prev => ({ ...prev, loading: false }));
+    } finally {
+      isSubmittingRef.current = false;
+    }
+  };
+
   const uploadPDF = async (file) => {
     if (!file) return;
 
-    // ✅ Crear chat sin navegación para evitar recarga de página
-    let effectiveChatId = chatId;
-    
-    if (!effectiveChatId && typeof ensureChat === "function") {
-      effectiveChatId = await ensureChat({ 
-        source: "document", 
-        firstText: `Documento: ${file.name}`,
-        navigateOnCreate: false  // ✅ No navegar - evita recarga
-      });
-    }
-
+    const effectiveChatId = await getEffectiveChatId("document", `Documento: ${file.name}`);
     if (!effectiveChatId) return;
 
-    setLoading(true);
-    setPendingDocs((prev) => prev + 1);
+    setState(prev => ({ ...prev, loading: true, pendingDocs: prev.pendingDocs + 1 }));
 
-    // ✅ Mostrar feedback de procesamiento INMEDIATAMENTE
     flushSync(() => {
       onSend({
         type: "ai",
@@ -224,24 +167,18 @@ export default function QueryBox({
       const docId = data.document_id || data.doc_id || data.id;
 
       if (!docId) {
-        flushSync(() => {
-          onSend({ 
-            type: "error", 
-            text: "El servidor no devolvió document_id.", 
-            chatId: effectiveChatId 
-          });
-        });
+        flushSync(() => onSend({ type: "error", text: "El servidor no devolvió document_id.", chatId: effectiveChatId }));
         return;
       }
 
-      setCachedDocs((prev) => [...prev, docId]);
-      cachedDocsRef.current = [...cachedDocsRef.current, docId];
+      setState(prev => ({
+        ...prev,
+        cachedDocs: [...prev.cachedDocs, docId],
+        pendingDocs: Math.max(0, prev.pendingDocs - 1)
+      }));
 
       if (onDocumentsUpdated) onDocumentsUpdated();
 
-      setPendingDocs((prev) => Math.max(0, prev - 1));
-      
-      // ✅ Mostrar confirmación con flushSync
       flushSync(() => {
         onSend({
           type: "ai",
@@ -250,51 +187,22 @@ export default function QueryBox({
         });
       });
     } catch (err) {
-      setPendingDocs((prev) => Math.max(0, prev - 1));
+      setState(prev => ({ ...prev, pendingDocs: Math.max(0, prev.pendingDocs - 1) }));
       console.error("Error uploading document:", err);
-      
-      flushSync(() => {
-        onSend({ 
-          type: "error", 
-          text: err.message || "No se pudo conectar al servidor.", 
-          chatId: effectiveChatId 
-        });
-      });
+      flushSync(() => onSend({ type: "error", text: err.message || "No se pudo conectar al servidor.", chatId: effectiveChatId }));
     } finally {
-      setLoading(false);
-      setShowUpload(false);
-      setShowMenu(false);
+      setState(prev => ({ ...prev, loading: false, showUpload: false, showMenu: false }));
     }
   };
 
-  // =============================
-  //   OPCIÓN: Conectar carpeta
-  // =============================
   const connectFolder = async () => {
-    // ✅ FIX Bug #7: Crear chat ANTES de abrir modal
-    let effectiveChatId = chatId;
-    
-    if (!effectiveChatId && typeof ensureChat === "function") {
-      try {
-        effectiveChatId = await ensureChat({ 
-          source: "document", 
-          navigateOnCreate: true 
-        });
-      } catch (err) {
-        console.error("Error creating chat:", err);
-        return;
-      }
-    }
-
+    const effectiveChatId = await getEffectiveChatId("document");
     if (!effectiveChatId) return;
 
-    setFolderChatId(effectiveChatId);
-    
-    // ✅ FIX Bug #7: Pequeño delay para asegurar que el chat se creó
+    setState(prev => ({ ...prev, folderChatId: effectiveChatId }));
+
     await new Promise(resolve => setTimeout(resolve, 50));
-    
-    setShowFolderModal(true);
-    setShowMenu(false);
+    setState(prev => ({ ...prev, showFolderModal: true, showMenu: false }));
   };
 
   return (
@@ -313,7 +221,7 @@ export default function QueryBox({
         <div className="relative">
           <button
             type="button"
-            onClick={() => canInteract && setShowMenu((v) => !v)}
+            onClick={() => canInteract && setState(prev => ({ ...prev, showMenu: !prev.showMenu }))}
             disabled={!canInteract}
             className="flex items-center justify-center w-8 h-8 transition rounded-full disabled:opacity-50 disabled:cursor-not-allowed"
             style={{
@@ -325,15 +233,11 @@ export default function QueryBox({
           </button>
 
           {/* MENÚ */}
-          {showMenu && (
+          {state.showMenu && (
             <>
+              <div className="fixed inset-0 z-40" onClick={() => setState(prev => ({ ...prev, showMenu: false }))} />
               <div
-                className="fixed inset-0 z-40"
-                onClick={() => setShowMenu(false)}
-              />
-
-              <div
-                className="absolute left-0 bottom-12 z-50 w-56 p-2 shadow-xl rounded-xl"
+                className="absolute left-0 z-50 w-56 p-2 shadow-xl bottom-12 rounded-xl"
                 style={{
                   background: "var(--bg-soft)",
                   border: "1px solid var(--border-soft)",
@@ -342,13 +246,12 @@ export default function QueryBox({
               >
                 <button
                   type="button"
-                  onClick={() => { setShowUpload(true); setShowMenu(false); }}
+                  onClick={() => setState(prev => ({ ...prev, showUpload: true, showMenu: false }))}
                   className="flex items-center w-full gap-2 px-3 py-2 text-sm transition rounded-lg hover:opacity-80"
                 >
                   <FileText size={16} />
                   Cargar PDF
                 </button>
-
                 <button
                   type="button"
                   onClick={connectFolder}
@@ -363,45 +266,73 @@ export default function QueryBox({
         </div>
 
         {/* INPUT */}
-        <input
-          type="text"
-          className="flex-1 bg-transparent outline-none placeholder-[var(--text-soft)]"
-          placeholder={
-            disabled
-              ? "Inicializando chat..."
-              : loading
-                ? "Procesando..."
-                : pendingDocs > 0
-                  ? `Procesando ${pendingDocs} documento(s)...`
-                  : "Escribe tu mensaje aquí..."
-          }
-          disabled={!canInteract}
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-        />
+        <div className="flex-1 flex items-center gap-2">
+          <div className="flex-1 relative">
+            <input
+              type="text"
+              className={`flex-1 bg-transparent outline-none placeholder-[var(--text-soft)] transition-opacity ${
+                !canInteract ? 'opacity-60 cursor-not-allowed' : ''
+              }`}
+              placeholder={
+                disabled
+                  ? "Inicializando chat..."
+                  : state.loading
+                    ? "Procesando..."
+                    : state.pendingDocs > 0
+                      ? `Procesando ${state.pendingDocs} documento(s)...`
+                      : !chatId
+                        ? "¡Comienza subiendo un PDF o conectando una carpeta!"
+                        : state.cachedDocs.length === 0
+                          ? "Sube un PDF o conecta una carpeta para comenzar..."
+                          : "Escribe tu mensaje aquí..."
+              }
+              disabled={!canInteract}
+              value={state.question}
+              onChange={(e) => setState(prev => ({ ...prev, question: e.target.value }))}
+            />
+            {/* Inline loader for input area */}
+            {(state.loading || state.pendingDocs > 0) && (
+              <div className="absolute right-2 top-1/2 transform -translate-y-1/2">
+                <div className="w-4 h-4 border-2 border-blue-500 rounded-full border-t-transparent animate-spin"></div>
+              </div>
+            )}
+          </div>
+
+          {/* Status indicator */}
+          {chatId && state.cachedDocs.length > 0 && !state.loading && state.pendingDocs === 0 && (
+            <div className="flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+              <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+              <span>Listo</span>
+            </div>
+          )}
+        </div>
 
         {/* ENVIAR */}
         <button
           type="submit"
-          disabled={!question.trim() || !canInteract}
+          disabled={!state.question.trim() || !canInteract}
           className="flex items-center justify-center w-10 h-10 transition rounded-full active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           style={{
             background: "var(--input-bg)",
             border: "1px solid var(--border-soft)",
           }}
         >
-          <Send size={16} />
+          {state.loading ? (
+            <div className="w-4 h-4 border-2 border-current rounded-full border-t-transparent animate-spin"></div>
+          ) : (
+            <Send size={16} />
+          )}
         </button>
       </form>
 
       {/* MODAL PDF */}
-      <ModalPDF open={showUpload} onClose={() => setShowUpload(false)}>
+      <ModalPDF open={state.showUpload} onClose={() => setState(prev => ({ ...prev, showUpload: false }))}>
         <h2 className="flex items-center justify-center gap-2 mb-4 text-xl font-semibold text-center">
           PDF
         </h2>
         <UploadDocument onUploaded={uploadPDF} />
 
-        {loading && (
+        {state.loading && (
           <div className="mt-4 flex items-center gap-3 text-sm text-[var(--text-soft)]">
             <div className="w-4 h-4 border-2 border-blue-500 rounded-full border-t-transparent animate-spin"></div>
             Procesando documento...
@@ -411,34 +342,30 @@ export default function QueryBox({
 
       {/* MODAL — conectar carpeta */}
       <ConnectFolderModal
-        isOpen={showFolderModal}
-        chatId={folderChatId || chatId}
-        onClose={() => setShowFolderModal(false)}
+        isOpen={state.showFolderModal}
+        chatId={state.folderChatId || chatId}
+        onClose={() => setState(prev => ({ ...prev, showFolderModal: false }))}
         onConnected={(info) => {
           if (!info) return;
           const count = info.files_processed ?? info.filesProcessed ?? 0;
 
-          if (folderChatId || chatId) {
-            listChatDocuments(folderChatId || chatId).then((chatDocs) => {
+          if (state.folderChatId || chatId) {
+            listChatDocuments(state.folderChatId || chatId).then((chatDocs) => {
               const docIds = (chatDocs.documents || [])
                 .map((doc) => doc.document_id || doc.doc_id || doc.id)
                 .filter(Boolean);
-              
-              setCachedDocs(docIds);
-              cachedDocsRef.current = docIds;
+
+              setState(prev => ({ ...prev, cachedDocs: docIds }));
             });
           }
 
           onSend({
             type: "system",
             text: `Carpeta conectada correctamente (${count} PDFs indexados).`,
-            chatId: folderChatId || chatId
+            chatId: state.folderChatId || chatId
           });
 
           if (onDocumentsUpdated) onDocumentsUpdated();
-          
-          // ✅ FIX Bug #7: NO cerrar modal automáticamente
-          // El usuario lo cierra con el botón X
         }}
       />
     </>

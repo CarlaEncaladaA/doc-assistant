@@ -31,9 +31,7 @@ from ..core.chat_manager import ChatManager
 from ..utils.llm import LocalAPILLM
 
 
-# ============================================================
-# 🚀 OPTIMIZATION: LRU Cache with TTL for vector stores
-# ============================================================
+# Vector store cache with TTL
 class _VectorStoreCache:
     """LRU Cache with TTL to prevent unlimited memory growth"""
     
@@ -78,9 +76,7 @@ class _VectorStoreCache:
         return len(self._cache)
 
 
-# ============================================================
-# ✅ IMPROVED Retriever: Mejor contexto, menos falsos negativos
-# ============================================================
+# Improved retriever with better context
 try:
     from langchain_core.retrievers import BaseRetriever
 except Exception:
@@ -406,9 +402,7 @@ class MultiDocFAISSRetriever(BaseRetriever):
         return await self.aget_relevant_documents(query)
 
 
-# ============================================================
-# 🚀 FIXED: Helper for parallel PDF processing
-# ============================================================
+# Helper for parallel PDF processing
 async def _process_single_pdf_task(
     file: UploadFile,
     chat_id: str,
