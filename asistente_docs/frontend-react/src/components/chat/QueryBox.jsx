@@ -1,12 +1,5 @@
 //frontend-react/src/components/chat/QueryBox.jsx
 
-/**
- * QueryBox Component - ALL BUGS FIXED
- * 
- * ✅ Bug #2, #3, #4: Validación robusta que SIEMPRE muestra alerta
- * ✅ Bug #7: Modal no se cierra automáticamente al crear chat
- */
-
 import { useState, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { Plus, Send, FileText, FolderOpen } from "lucide-react";
@@ -67,7 +60,7 @@ export default function QueryBox({
     };
 
     loadDocs();
-  }, [chatId, listChatDocuments]);
+  }, [chatId]);
 
   // =============================
   //   ENVIAR MENSAJE NORMAL
@@ -77,13 +70,13 @@ export default function QueryBox({
     const trimmed = question.trim();
     if (!trimmed) return;
 
-    // ✅ NUEVO: Esperar a que terminen de cargar los docs
+    // ✅ Esperar a que terminen de cargar los docs
     if (!docsLoaded) {
       console.log("Waiting for documents to load...");
       return;
     }
 
-    // ✅ FIX Bug #3: Crear chat PRIMERO, ANTES de validar
+    // ✅ PRIMERO: Crear el chat SIEMPRE (para que funcione el auto-rename)
     let effectiveChatId = chatId;
     
     if (!effectiveChatId && typeof ensureChat === "function") {
@@ -91,7 +84,7 @@ export default function QueryBox({
         effectiveChatId = await ensureChat({ 
           source: "user", 
           firstText: trimmed, 
-          navigateOnCreate: true 
+          navigateOnCreate: false 
         });
       } catch (err) {
         console.error("Error creating chat:", err);
@@ -104,23 +97,20 @@ export default function QueryBox({
       return;
     }
 
-    // ✅ FIX Bug #2, #3, #4: SIEMPRE guardar mensaje del usuario PRIMERO
+    // ✅ SEGUNDO: Guardar mensaje del usuario SIEMPRE
     onSend({ type: "user", text: trimmed, chatId: effectiveChatId });
     setQuestion("");
 
-    // ✅ FIX Bug #2, #3, #4: Validar DESPUÉS de guardar mensaje
+    // ✅ TERCERO: Validar documentos DESPUÉS
     const hasDocs = cachedDocsRef.current.length > 0 || pendingDocs > 0;
 
     if (!hasDocs) {
-      // ✅ FIX: Mostrar alerta SIEMPRE, usando flushSync
-      flushSync(() => {
         onSend({
           type: "error",
           text: "⚠️ No hay documentos cargados. Por favor, sube un PDF o conecta una carpeta primero.",
           chatId: effectiveChatId,
         });
-      });
-      return;
+      return; // DETENER - no hacer query
     }
 
     // Si hay PDFs en procesamiento
@@ -135,14 +125,13 @@ export default function QueryBox({
       return;
     }
 
-    // Proceder con query
+    // Proceder con query normal...
     setLoading(true);
 
     try {
       const docIds = cachedDocsRef.current;
       const data = await queryDocuments(effectiveChatId, trimmed, docIds);
       
-      // Backend ya procesó las fuentes al final
       onSend({ 
         type: "ai", 
         text: data.answer || "Sin respuesta generada.",
@@ -232,7 +221,7 @@ export default function QueryBox({
       try {
         effectiveChatId = await ensureChat({ 
           source: "document", 
-          navigateOnCreate: true 
+          navigateOnCreate: false 
         });
       } catch (err) {
         console.error("Error creating chat:", err);

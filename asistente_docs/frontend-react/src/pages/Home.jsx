@@ -79,13 +79,13 @@ export default function Home({
 
             setChatId(newId);
 
-            flushSync(() => {
-                if (onChatUpdated) onChatUpdated();
-            });
+            //flushSync(() => {
+                //if (onChatUpdated) onChatUpdated();
+            //});
 
             await new Promise(resolve => setTimeout(resolve, 100));
             
-            if (onChatUpdated) onChatUpdated();
+            //if (onChatUpdated) onChatUpdated();
 
             if (navigateOnCreate && onChatCreated) onChatCreated(newId);
 
@@ -206,15 +206,15 @@ export default function Home({
         setMessages((prev) => {
             const next = [...prev, { type, text, sources }];
 
-            if (!hasInteractedRef.current && triggerChatUpdated) {
-                hasInteractedRef.current = true;
-                flushSync(() => {
-                    if (onChatUpdated) onChatUpdated();
-                });
-                setTimeout(() => {
-                    if (onChatUpdated) onChatUpdated();
-                }, 100);
-            }
+            //if (!hasInteractedRef.current && triggerChatUpdated) {
+            //    hasInteractedRef.current = true;
+            //    flushSync(() => {
+            //        if (onChatUpdated) onChatUpdated();
+            //    });
+            //    setTimeout(() => {
+            //        if (onChatUpdated) onChatUpdated();
+            //   }, 100);
+            //}
 
             return next;
         });
@@ -255,6 +255,14 @@ export default function Home({
                 break;
 
             case "error":
+                flushSync(() => {
+                    addMessage(type, text, { 
+                        triggerChatUpdated: false
+                    });
+                });
+                setIsTyping(false);
+                break;
+
             case "system":
                 flushSync(() => {
                     addMessage(type === "system" ? "ai" : type, text, { 

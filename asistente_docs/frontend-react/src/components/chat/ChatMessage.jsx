@@ -121,7 +121,7 @@ export default function ChatMessage({ type, text, sources }) {
                     
                     {/* Fuentes al final con margen superior */}
                     {!isWelcome && extractedSources.length > 0 && (
-                        <div className="mt-2">  // ✅ AGREGAR wrapper con margen
+                        <div className="mt-2"> 
                             <SourcesCitation sources={extractedSources} />
                         </div>
                     )}
