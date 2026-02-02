@@ -53,7 +53,7 @@ def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     source_pattern = r'\[FUENTE:\s*([^\]]+)\]'
     
     # Extraer todas las fuentes mencionadas en el texto
-    inline_sources = re.findall(source_pattern, answer)
+    # inline_sources = re.findall(source_pattern, answer)
     
     # Eliminar las citas inline del texto
     clean_answer = re.sub(source_pattern, '', answer)
@@ -62,15 +62,22 @@ def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     clean_answer = re.sub(r'\s+', ' ', clean_answer).strip()
     
     # Combinar fuentes inline con las del parámetro
-    all_sources = list(dict.fromkeys(inline_sources + (sources or [])))  # Remove duplicates, preserve order
+    #all_sources = list(dict.fromkeys(inline_sources + (sources or [])))  # Remove duplicates, preserve order
     
     # Si no hay fuentes, retornar texto limpio
-    if not all_sources:
+    #if not all_sources:
+        #return clean_answer
+    # ✅ FIX Bug Sources: SOLO usar las sources reales del retriever, no las inline
+    # Las sources del parámetro vienen del retriever y son confiables
+    real_sources = sources or []
+    
+    # Si no hay fuentes reales, retornar texto limpio
+    if not real_sources:
         return clean_answer
     
     # Construir bloque de fuentes al final
     sources_block = "\n\n---\n**Fuentes:**\n"
-    for idx, source in enumerate(all_sources, 1):
+    for idx, source in enumerate(real_sources, 1):
         # Limpiar nombre de archivo
         clean_source = source.strip()
         sources_block += f"{idx}. {clean_source}\n"

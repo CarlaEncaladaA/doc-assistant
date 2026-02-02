@@ -85,7 +85,7 @@ export default function Home({
 
             await new Promise(resolve => setTimeout(resolve, 100));
             
-            //if (onChatUpdated) onChatUpdated();
+            if (onChatUpdated) onChatUpdated();
 
             if (navigateOnCreate && onChatCreated) onChatCreated(newId);
 
@@ -215,7 +215,6 @@ export default function Home({
             //        if (onChatUpdated) onChatUpdated();
             //   }, 100);
             //}
-
             return next;
         });
     };

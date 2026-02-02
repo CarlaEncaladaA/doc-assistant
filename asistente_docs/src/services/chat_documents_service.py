@@ -30,6 +30,26 @@ from ..core import settings, DocumentProcessor, VectorStoreManager
 from ..core.chat_manager import ChatManager
 from ..utils.llm import LocalAPILLM
 
+def _clean_filename(filename: str) -> str:
+    """Limpia el nombre del archivo removiendo prefijos raros."""
+    patterns = [
+        r'^[A-Z\s]+\d*\s*_+',      # PRUEBA3_, TEST_, PRRUEBA 2_
+        r'^\d+_+',             # 123_
+        r'^[A-Z]+_+',          # ABC_
+        r'^\w+\d+_+',          # test123_
+    ]
+    
+    cleaned = filename
+    for pattern in patterns:
+        cleaned = re.sub(pattern, '', cleaned, count=1)
+        if cleaned != filename:
+            break
+    
+    if not cleaned or not cleaned.strip():
+        return filename
+    
+    cleaned = re.sub(r'[^\w\s\.-]', '_', cleaned)
+    return cleaned.strip()
 
 # ============================================================
 # 🚀 OPTIMIZATION: LRU Cache with TTL for vector stores
@@ -377,7 +397,10 @@ async def _process_single_pdf_task(
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise ValueError(f"Only PDF files are supported: {file.filename}")
     
-    filename = re.sub(r"[^a-zA-Z0-9\._-]", "_", file.filename)
+    #filename = _clean_filename(file.filename)
+    original_filename = file.filename
+    filename = _clean_filename(file.filename)
+    print(f"[DEBUG CLEAN] Original: '{original_filename}' → Cleaned: '{filename}'")
     
     if not doc_id:
         doc_id = f"doc_{uuid.uuid4().hex[:16]}"
@@ -658,7 +681,7 @@ class ChatDocumentsService:
             for filename, count in doc_chunk_counts.most_common():
                 print(f"  - {filename}: {count} chunks")
             
-            sources = sorted(list(set((d.metadata or {}).get("filename", "Unknown") for d in source_docs)))
+            sources = sorted(list(set(_clean_filename((d.metadata or {}).get("filename", "Unknown")) for d in source_docs)))
 
             doc_ids_used = set(
                 (d.metadata or {}).get("document_id")

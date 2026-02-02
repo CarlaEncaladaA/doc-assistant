@@ -187,8 +187,8 @@ export default function QueryBox({
       setCachedDocs((prev) => [...prev, docId]);
       cachedDocsRef.current = [...cachedDocsRef.current, docId];
 
-      if (onDocumentsUpdated) onDocumentsUpdated();
-      if (onMessagesUpdated) onMessagesUpdated(); 
+      if (onMessagesUpdated) onMessagesUpdated();  //SE INVIRTIERON
+      if (onDocumentsUpdated) onDocumentsUpdated();  //SE INVIRTIERON
 
       setPendingDocs((prev) => Math.max(0, prev - 1));
       
