@@ -130,17 +130,46 @@ export default function QueryBox({
 
     try {
       const docIds = cachedDocsRef.current;
-      const data = await queryDocuments(effectiveChatId, trimmed, docIds);
-      
-      onSend({ 
-        type: "ai", 
+
+      // ✅ Detectar si pide resumen multi-documento (ej: "resumen de 10 documentos")
+      const lower = trimmed.toLowerCase();
+      const matchN = lower.match(/\b(\d+)\s+document/); // captura "10 document..."
+      const requestedN = matchN ? parseInt(matchN[1], 10) : null;
+
+      const wantsMultiSummary =
+        /resum(en|e)|resúmeme|resume/i.test(lower) && (requestedN || docIds.length > 5);
+
+      // ✅ Subir k para traer más chunks y cubrir más documentos
+      // - Si pidió N docs, usamos N*10 chunks (tope 120)
+      // - Si no dijo N pero hay muchos docs, usa docIds*8 (tope 120)
+      const k = wantsMultiSummary
+        ? Math.min(40, Math.max(12, (requestedN || docIds.length) * 6))
+        : undefined;
+
+
+      const data = await queryDocuments(effectiveChatId, trimmed, docIds, k);
+
+      const answerText =
+        typeof data?.answer === "string"
+          ? data.answer
+          : (data?.answer ? JSON.stringify(data.answer, null, 2) : "Sin respuesta generada.");
+
+      onSend({
+        type: "ai",
+        text: answerText,
+        sources: Array.isArray(data?.sources) ? data.sources : [],
+        chatId: effectiveChatId,
+      });
+
+      onSend({
+        type: "ai",
         text: data.answer || "Sin respuesta generada.",
         sources: data.sources || [],
-        chatId: effectiveChatId 
+        chatId: effectiveChatId,
       });
     } catch (err) {
       console.error("Error querying documents:", err);
-      
+
       flushSync(() => {
         onSend({
           type: "error",

@@ -119,8 +119,8 @@ class Settings:
     MAX_RETRIEVER_WORKERS: int = 4      # Threads para cargar vector stores
     
     # Ya existentes (verificar que estén presentes)
-    FOLDER_TOP_DOCS: int = 10           # Ya deberías tenerlo
-    FOLDER_TOP_CHUNKS: int = 20         # Ya deberías tenerlo
+    #FOLDER_TOP_DOCS: int = 10           # Ya deberías tenerlo
+    #FOLDER_TOP_CHUNKS: int = 20         # Ya deberías tenerlo
     UPLOAD_DIR: Path = Path("./uploads")  # Ya deberías tenerlo
 
     @classmethod

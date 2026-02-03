@@ -96,12 +96,15 @@ export const useApi = () => {
     return apiRequest(`/chats/${chatId}/documents`);
   }, []);
 
-  const queryDocuments = useCallback(async (chatId, question, docIds = []) => {
+  const queryDocuments = async (chatId, question, docIds = [], k = undefined) => {
+    const payload = { question, doc_ids: docIds };
+    if (k) payload.k = k;
+
     return apiRequest(`/chats/${chatId}/documents/query`, {
-      method: 'POST',
-      body: JSON.stringify({ question, doc_ids: docIds }),
+      method: "POST",
+      body: JSON.stringify(payload),
     });
-  }, []);
+  };
 
   const deleteDocument = useCallback(async (chatId, docId) => {
     return apiRequest(`/chats/${chatId}/documents/${docId}`, {
