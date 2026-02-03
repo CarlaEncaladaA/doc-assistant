@@ -99,7 +99,7 @@ export default function SettingsPage({ theme, onToggleTheme, onBack }) {
                     border: "1px solid var(--border-soft)",
                 }}
             >
-                <h2 className="text-lg font-semibold mb-2">🌗 Tema</h2>
+                <h2 className="text-lg font-semibold mb-2">Tema</h2>
 
                 <p
                     className="text-sm mb-3"
@@ -131,7 +131,7 @@ export default function SettingsPage({ theme, onToggleTheme, onBack }) {
                     border: "1px solid var(--border-soft)",
                 }}
             >
-                <h2 className="text-lg font-semibold mb-2">📁 Carpeta Global</h2>
+                <h2 className="text-lg font-semibold mb-2">Carpeta Global</h2>
 
                 <p
                     className="text-sm mb-3"
@@ -148,7 +148,7 @@ export default function SettingsPage({ theme, onToggleTheme, onBack }) {
                         style={{ background: "var(--bg-main)" }}
                     >
                         <p className="text-sm font-medium mb-1">
-                            📂 {globalFolderConfig.folder_path}
+                            {globalFolderConfig.folder_path}
                         </p>
                         <p className="text-xs" style={{ color: "var(--text-soft)" }}>
                             {globalFolderConfig.total_documents} documentos indexados
