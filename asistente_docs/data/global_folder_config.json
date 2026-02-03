@@ -1,0 +1,103 @@
+{
+  "folder_path": "C:\\PRRUEBA 2",
+  "enabled": true,
+  "indexed_at": "2026-02-03T18:22:07.407143Z",
+  "last_sync_at": "2026-02-03T18:22:07.407143Z",
+  "documents": [
+    {
+      "doc_id": "doc_deabc57d4f914c6e",
+      "filename": "1093358__202601281606562344.pdf",
+      "file_path": "C:\\PRRUEBA 2\\1093358__202601281606562344.pdf",
+      "file_hash": "cb94a570f5cfbc961ccab2d795cfe8453f7a286a4243cefa114605cb5d962126",
+      "chunks_count": 57,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:18:28.637862Z"
+    },
+    {
+      "doc_id": "doc_7837c57564cd465d",
+      "filename": "1100123__202601281607530781.pdf",
+      "file_path": "C:\\PRRUEBA 2\\1100123__202601281607530781.pdf",
+      "file_hash": "45025d244cb41800272e9e74dcc05c9e1046165b050c87d666e016bd088ef210",
+      "chunks_count": 59,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:18:29.482826Z"
+    },
+    {
+      "doc_id": "doc_47d61b2468a849cb",
+      "filename": "1124038__202601281608307187.pdf",
+      "file_path": "C:\\PRRUEBA 2\\1124038__202601281608307187.pdf",
+      "file_hash": "f39696e0c50092b4c09439e28db1d38ac1d48504a49e8cdfffd65f270fd85330",
+      "chunks_count": 276,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:18:33.443867Z"
+    },
+    {
+      "doc_id": "doc_c4815112afb04e8f",
+      "filename": "1157159__202601281608176250.pdf",
+      "file_path": "C:\\PRRUEBA 2\\1157159__202601281608176250.pdf",
+      "file_hash": "fe741f2e07d5192b8479dd8894f18694e6a8e873030e2fb67c99e92e1bce4e98",
+      "chunks_count": 255,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:18:36.182748Z"
+    },
+    {
+      "doc_id": "doc_515b5563de6941a0",
+      "filename": "1169083__202601281608121875.pdf",
+      "file_path": "C:\\PRRUEBA 2\\1169083__202601281608121875.pdf",
+      "file_hash": "d8bd32444cf386ead6935ad7a1d912a4a989dd1437b80603f3d2afb183c9ca85",
+      "chunks_count": 167,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:18:37.403265Z"
+    },
+    {
+      "doc_id": "doc_5b19a7a9dd7e470e",
+      "filename": "CompletosSinConcordanciaspdf1062706_-_ESTATUTO_ORGÁNICO_DE_GESTIÓN_ORGANIZACIO.pdf",
+      "file_path": "C:\\PRRUEBA 2\\CompletosSinConcordanciaspdf1062706_-_ESTATUTO_ORGÁNICO_DE_GESTIÓN_ORGANIZACIO.pdf",
+      "file_hash": "3bd03a0a47f55441c3422f82652dc523515f20f0092d8cd7fdde20e588a6e932",
+      "chunks_count": 469,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:18:40.756735Z"
+    },
+    {
+      "doc_id": "doc_06f71d481eff46eb",
+      "filename": "CompletosSinConcordanciaspdf1168868_-_LEY_ORGÁNICA_PARA_EL_DESARROLLO_ECONÓMIC.pdf",
+      "file_path": "C:\\PRRUEBA 2\\CompletosSinConcordanciaspdf1168868_-_LEY_ORGÁNICA_PARA_EL_DESARROLLO_ECONÓMIC.pdf",
+      "file_hash": "ee7193a9507bc7eb9c53311dcf06020cc13062300b3a91343d65543f9dd1dbc0",
+      "chunks_count": 803,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:18:46.615144Z"
+    },
+    {
+      "doc_id": "doc_3901870be04d484c",
+      "filename": "CompletosSinConcordanciaspdf1194134_-_CODIFICACIÓN_DEL_CÓDIGO_MUNICIPAL_PARA_E.pdf",
+      "file_path": "C:\\PRRUEBA 2\\CompletosSinConcordanciaspdf1194134_-_CODIFICACIÓN_DEL_CÓDIGO_MUNICIPAL_PARA_E.pdf",
+      "file_hash": "c5e5b5239ba3b47299a702e1d4f38dd318648f7282f524e1f1b9b531bf22b724",
+      "chunks_count": 12876,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:21:27.173905Z"
+    },
+    {
+      "doc_id": "doc_07e9555eddf74355",
+      "filename": "CompletosSinConcordanciaspdf160_-_REGLAMENTO_PARA_LA_APLICACIÓN_DE_LA_LEY_DE_R.pdf",
+      "file_path": "C:\\PRRUEBA 2\\CompletosSinConcordanciaspdf160_-_REGLAMENTO_PARA_LA_APLICACIÓN_DE_LA_LEY_DE_R.pdf",
+      "file_hash": "f5492e4334d997cf3cfa1425041a2b35bae246a835d81d9c9232e675ac104ede",
+      "chunks_count": 1989,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:21:56.428327Z"
+    },
+    {
+      "doc_id": "doc_0086de8dcdc44c56",
+      "filename": "CompletosSinConcordanciaspdf24_-_CÓDIGO_TRIBUTARIO_-_CTributario.pdf",
+      "file_path": "C:\\PRRUEBA 2\\CompletosSinConcordanciaspdf24_-_CÓDIGO_TRIBUTARIO_-_CTributario.pdf",
+      "file_hash": "eefda2ac8052432a490eddf180762e9772fe51455bead75591817a01d06ff15e",
+      "chunks_count": 742,
+      "status": "indexed",
+      "indexed_at": "2026-02-03T18:22:07.407143Z"
+    }
+  ],
+  "stats": {
+    "total_documents": 10,
+    "total_chunks": 17693,
+    "last_error": null
+  }
+}

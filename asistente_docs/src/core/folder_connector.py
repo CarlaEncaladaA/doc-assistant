@@ -152,19 +152,23 @@ class PDFFileLister:
     def iter_pdfs(folder: Path, recursive: bool = True) -> List[Path]:
         """
         Iterate over PDF files in a folder.
-        
+
         Args:
             folder: Folder to search
             recursive: If True, search recursively (rglob), else only direct files
-            
+
         Returns:
             List of Path objects for PDF files
         """
         if not folder.exists() or not folder.is_dir():
             return []
 
-        pattern = "**/*.pdf" if recursive else "*.pdf"
-        pdfs = sorted(folder.glob(pattern))
+        # Use rglob for recursive search (works better on Windows)
+        if recursive:
+            pdfs = sorted(folder.rglob("*.pdf"))
+        else:
+            pdfs = sorted(folder.glob("*.pdf"))
+
         return [p for p in pdfs if p.is_file()]
 
 

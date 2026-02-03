@@ -38,6 +38,9 @@ class VectorStoreManager:
         return settings.VECTOR_DB_DIR / "chats" / chat_id
 
     def _get_doc_root(self, chat_id: str, doc_id: str) -> Path:
+        # Soporte para carpeta global con ID especial "global"
+        if chat_id == "global":
+            return settings.VECTOR_DB_DIR / "global" / "docs" / doc_id
         return self._get_chat_root(chat_id) / "docs" / doc_id
 
     def _get_doc_metadata_path(self, chat_id: str, doc_id: str) -> Path:

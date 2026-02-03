@@ -101,17 +101,9 @@ export default function QueryBox({
     onSend({ type: "user", text: trimmed, chatId: effectiveChatId });
     setQuestion("");
 
-    // ✅ TERCERO: Validar documentos DESPUÉS
-    const hasDocs = cachedDocsRef.current.length > 0 || pendingDocs > 0;
-
-    if (!hasDocs) {
-        onSend({
-          type: "error",
-          text: "⚠️ No hay documentos cargados. Por favor, sube un PDF o conecta una carpeta primero.",
-          chatId: effectiveChatId,
-        });
-      return; // DETENER - no hacer query
-    }
+    // ✅ TERCERO: Validar solo si hay PDFs en procesamiento
+    // NOTA: Ya no validamos si el chat está vacío, porque el backend
+    // ahora puede usar la carpeta global si está configurada
 
     // Si hay PDFs en procesamiento
     if (pendingDocs > 0) {

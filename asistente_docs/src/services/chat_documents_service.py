@@ -585,6 +585,7 @@ class ChatDocumentsService:
         """
         ✅ FIXED: Query documents - FUNCIONAL con mejor contexto
         🎯 MEJORADO: Query con mejor prompt y más contexto
+        🆕 NUEVO: Soporte para carpeta global - prioriza según archivos del chat
         """
         start_time = time.time()
 
@@ -592,13 +593,30 @@ class ChatDocumentsService:
             raise ValueError("Question cannot be empty")
 
         try:
-            effective_doc_ids = doc_ids or self.chat_manager.get_documents_for_chat(chat_id)
-            effective_doc_ids = [d for d in (effective_doc_ids or []) if isinstance(d, str) and d.strip()]
+            # Obtener documentos del chat
+            chat_doc_ids = doc_ids or self.chat_manager.get_documents_for_chat(chat_id)
+            chat_doc_ids = [d for d in (chat_doc_ids or []) if isinstance(d, str) and d.strip()]
 
-            if not effective_doc_ids:
-                raise FileNotFoundError(
-                    "No documents have been uploaded to this chat session yet. Please upload a PDF document first."
-                )
+            # Lógica de priorización: chat vs carpeta global
+            if len(chat_doc_ids) == 0:
+                # Chat vacío → intentar usar carpeta global
+                from .global_folder_service import GlobalFolderService
+                global_service = GlobalFolderService()
+                global_doc_ids = global_service.get_global_doc_ids()
+
+                if not global_doc_ids:
+                    raise FileNotFoundError(
+                        "No documents in chat or global folder. "
+                        "Please upload a PDF to this chat or configure a global folder in settings."
+                    )
+
+                # Usar carpeta global
+                effective_doc_ids = global_doc_ids
+                effective_chat_id = "global"
+            else:
+                # Chat tiene archivos → usar solo docs del chat (ignorar global)
+                effective_doc_ids = chat_doc_ids
+                effective_chat_id = chat_id
 
             # 🎯 AJUSTADO: Parámetros más permisivos
             top_docs = getattr(settings, "FOLDER_TOP_DOCS", 15)  # De 10 a 15
@@ -606,7 +624,7 @@ class ChatDocumentsService:
 
             retriever = MultiDocFAISSRetriever(
                 vector_store=self.vector_store,
-                chat_id=chat_id,
+                chat_id=effective_chat_id,  # 🆕 Usa "global" o chat_id según priorización
                 doc_ids=effective_doc_ids,
                 k=min(int(k) if k else 25, top_chunks),  # 🎯 25 en lugar de 20
                 per_doc_k=20,  # 🎯 20 en lugar de 16

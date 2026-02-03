@@ -105,6 +105,13 @@ class Settings:
     DOCUMENTS_REGISTRY_PATH: Path = DATA_DIR / "documents_registry.json"
 
     # ======================================================
+    # CARPETA GLOBAL
+    # ======================================================
+    GLOBAL_FOLDER_ENABLED: bool = _env_bool("GLOBAL_FOLDER_ENABLED", True)
+    GLOBAL_FOLDER_MAX_DOCS: int = _env_int("GLOBAL_FOLDER_MAX_DOCS", 200)
+    GLOBAL_FOLDER_CONFIG_PATH: Path = DATA_DIR / "global_folder_config.json"
+
+    # ======================================================
     # SESIONES
     # ======================================================
     DEFAULT_SESSION_ID: str = "default"
