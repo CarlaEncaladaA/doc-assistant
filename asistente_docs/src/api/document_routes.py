@@ -58,8 +58,17 @@ def post_process_answer_with_sources(answer: str, sources: List[str]) -> str:
     # Eliminar las citas inline del texto
     clean_answer = re.sub(source_pattern, '', answer)
     
-    # Limpiar espacios extra
-    clean_answer = re.sub(r'\s+', ' ', clean_answer).strip()
+    # Normalizar saltos de línea (NO destruirlos)
+    clean_answer = clean_answer.replace("\r\n", "\n").replace("\r", "\n")
+
+    # Limpiar espacios SOLO dentro de cada línea (sin tocar \n)
+    clean_answer = "\n".join(
+        re.sub(r"[ \t]+", " ", line).rstrip()
+        for line in clean_answer.split("\n")
+    ).strip()
+
+    # Reducir exceso de líneas en blanco
+    clean_answer = re.sub(r"\n{3,}", "\n\n", clean_answer).strip()
     
     # Combinar fuentes inline con las del parámetro
     #all_sources = list(dict.fromkeys(inline_sources + (sources or [])))  # Remove duplicates, preserve order

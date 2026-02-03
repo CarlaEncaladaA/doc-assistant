@@ -636,6 +636,10 @@ class ChatDocumentsService:
                         "5. Si la información es parcial, di lo que encontraste y que falta más detalle\n"
                         "6. SOLO di \"No se encontró información\" si REALMENTE no hay NADA relacionado\n"
                         "7. Prioriza dar información útil aunque no sea 100% completa\n\n"
+
+                        "FORMATO DE RESPUESTA OBLIGATORIO:\n"
+                        "- Usa doble salto de línea (\\n\\n) entre secciones diferentes\n"
+                        "- Usa **negrita** para títulos de secciones (Ejemplo: **Requisitos:**)\n"
                         
                         "CONTEXTO DISPONIBLE:\n"
                         "{context}\n\n"
@@ -643,7 +647,7 @@ class ChatDocumentsService:
                         "PREGUNTA DEL USUARIO:\n"
                         "{question}\n\n"
                         
-                        "RESPUESTA (en español, clara y completa):"
+                        "RESPUESTA (en español, clara y completa, usando formato ESPECIFICADO):\n"
                     ),
                 )
                 chain_kwargs["prompt"] = prompt
@@ -659,7 +663,9 @@ class ChatDocumentsService:
 
             result = qa_chain({"query": question})
 
+
             answer = (result.get("result") or "").strip()
+            answer = answer.replace(r"\n", "\n")
             source_docs = result.get("source_documents") or []
 
             # 🎯 MEJORADO: Validación más inteligente

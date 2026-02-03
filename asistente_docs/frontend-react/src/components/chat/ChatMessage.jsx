@@ -1,12 +1,9 @@
 //frontend-react/src/components/chat/ChatMessage.jsx
 
-/**
- * ChatMessage Component - FIXED VERSION
- * 
- * ✅ Bug #5: Separa respuesta de fuentes, muestra fuentes al final tipo Perplexity
- */
-
 import SourcesCitation from "./SourcesCitation";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import remarkBreaks from "remark-breaks";
 
 export default function ChatMessage({ type, text, sources }) {
     const isUser = type === "user";
@@ -108,17 +105,60 @@ export default function ChatMessage({ type, text, sources }) {
         return (
             <div className={`flex mb-6 px-4 ${isWelcome ? "justify-center" : "justify-start"}`}>
                 <div className={`max-w-[75%] ${isWelcome ? "text-center" : ""}`}>
-                    <p
-                        className="leading-relaxed whitespace-pre-wrap mb-3"  // ✅ AGREGAR mb-3
+                    <div
+                        className="leading-relaxed mb-3"
                         style={{
                             color: "var(--ai-text)",
-                            lineHeight: "1.55",
+                            lineHeight: "1.65",
                             fontSize: "0.97rem",
                         }}
                     >
-                        {mainText}
-                    </p>
-                    
+                        <ReactMarkdown
+                            remarkPlugins={[remarkGfm, remarkBreaks]}
+                            components={{
+                                p: (props) => <p className="mb-3" {...props} />,
+                                ul: (props) => <ul className="list-disc ml-6 mb-3 space-y-1" {...props} />,
+                                ol: (props) => <ol className="list-decimal ml-6 mb-3 space-y-1" {...props} />,
+                                li: (props) => <li className="leading-relaxed" {...props} />,
+                                h1: (props) => <h1 className="text-lg font-semibold mt-4 mb-2" {...props} />,
+                                h2: (props) => <h2 className="text-base font-semibold mt-4 mb-2" {...props} />,
+                                h3: (props) => <h3 className="text-sm font-semibold mt-3 mb-2" {...props} />,
+                                blockquote: (props) => (
+                                    <blockquote
+                                        className="border-l-2 pl-3 italic opacity-90 my-3"
+                                        style={{ borderColor: "var(--border-soft)" }}
+                                        {...props}
+                                    />
+                                ),
+                                code: ({ inline, children, ...props }) =>
+                                    inline ? (
+                                        <code
+                                            className="px-1 py-0.5 rounded border text-[0.9em]"
+                                            style={{
+                                                borderColor: "var(--border-soft)",
+                                                background: "var(--bg-soft)",
+                                            }}
+                                            {...props}
+                                        >
+                                        {children}
+                                    </code>
+                                ) : (
+                                    <pre
+                                        className="p-3 rounded border overflow-x-auto my-3"
+                                        style={{
+                                            borderColor: "var(--border-soft)",
+                                            background: "var(--bg-soft)",
+                                        }}
+                                    >
+                                        <code {...props}>{children}</code>
+                                    </pre>
+                                ),
+                            }}
+                        >
+                            {mainText}
+                        </ReactMarkdown>
+                    </div>
+              
                     {/* Fuentes al final con margen superior */}
                     {!isWelcome && extractedSources.length > 0 && (
                         <div className="mt-2"> 

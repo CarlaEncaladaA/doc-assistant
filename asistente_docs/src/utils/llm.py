@@ -135,9 +135,9 @@ class LocalAPILLM(LLM):
 
     @staticmethod
     def _clean_text(text: str) -> str:
-        for token in ("**", "*", "###", "##", "#", "`"):
-            text = text.replace(token, "")
-        return text.strip()
+        # Mantén Markdown y saltos de línea
+        return (text or "").strip()
+
 
     @property
     def _identifying_params(self) -> dict:
