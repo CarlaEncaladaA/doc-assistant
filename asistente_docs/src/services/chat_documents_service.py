@@ -124,6 +124,7 @@ class MultiDocFAISSRetriever(BaseRetriever):
     vector_store: Any
     chat_id: str
     doc_ids: List[str]
+    doc_source_map: Dict[str, str] = {}  # doc_id -> "chat_id o global"
     k: int = 20  # 🎯 AUMENTADO de 10 a 20 para mejor contexto
     per_doc_k: int = 20  # 🎯 AUMENTADO de 12 a 20
     top_docs: int = 15  # 🎯 AUMENTADO de 10 a 15
@@ -151,12 +152,13 @@ class MultiDocFAISSRetriever(BaseRetriever):
         self.debug_last: Dict[str, Any] = {}
 
     def _get_vs(self, doc_id: str):
-        """Get vector store with cache"""
-        cache_key = f"{self.chat_id}:{doc_id}"
+        """Get vector store with cache — soporta doc_ids de múltiples sesiones"""
+        session_id = self.doc_source_map.get(doc_id, self.chat_id)
+        cache_key = f"{session_id}:{doc_id}"
         cached = self.__class__._shared_cache.get(cache_key)
         if cached is not None:
             return cached
-        vs = self.vector_store.load_vectorstore(self.chat_id, doc_id)
+        vs = self.vector_store.load_vectorstore(session_id, doc_id)
         self.__class__._shared_cache.set(cache_key, vs)
         return vs
 
@@ -303,7 +305,8 @@ class MultiDocFAISSRetriever(BaseRetriever):
             hits = self._safe_similarity_search_with_score(vs, query, k=fetch_k)
             
             try:
-                doc_meta = self.vector_store.get_document_metadata(self.chat_id, doc_id) or {}
+                session_id = self.doc_source_map.get(doc_id, self.chat_id)
+                doc_meta = self.vector_store.get_document_metadata(session_id, doc_id) or {}
             except Exception:
                 doc_meta = {}
             
@@ -597,26 +600,27 @@ class ChatDocumentsService:
             chat_doc_ids = doc_ids or self.chat_manager.get_documents_for_chat(chat_id)
             chat_doc_ids = [d for d in (chat_doc_ids or []) if isinstance(d, str) and d.strip()]
 
-            # Lógica de priorización: chat vs carpeta global
-            if len(chat_doc_ids) == 0:
-                # Chat vacío → intentar usar carpeta global
-                from .global_folder_service import GlobalFolderService
-                global_service = GlobalFolderService()
-                global_doc_ids = global_service.get_global_doc_ids()
+            # Lógica de combinación: chat + global siempre que existan
+            from .global_folder_service import GlobalFolderService
+            global_service = GlobalFolderService()
+            global_doc_ids = global_service.get_global_doc_ids()
 
-                if not global_doc_ids:
-                    raise FileNotFoundError(
-                        "No documents in chat or global folder. "
-                        "Please upload a PDF to this chat or configure a global folder in settings."
-                    )
+            if not chat_doc_ids and not global_doc_ids:
+                raise FileNotFoundError(
+                    "No documents in chat or global folder. "
+                    "Please upload a PDF to this chat or configure a global folder in settings."
+                )
 
-                # Usar carpeta global
-                effective_doc_ids = global_doc_ids
-                effective_chat_id = "global"
-            else:
-                # Chat tiene archivos → usar solo docs del chat (ignorar global)
-                effective_doc_ids = chat_doc_ids
-                effective_chat_id = chat_id
+            # Combinar ambas fuentes y construir mapa session_id por doc_id
+            doc_source_map = {}
+            for doc_id in chat_doc_ids:
+                doc_source_map[doc_id] = chat_id
+            for doc_id in global_doc_ids:
+                if doc_id not in doc_source_map:  # chat tiene prioridad si mismo doc_id
+                    doc_source_map[doc_id] = "global"
+
+            effective_doc_ids = list(doc_source_map.keys())
+            effective_chat_id = chat_id  # valor de referencia, ya no se usa solo
 
             # 🎯 AJUSTADO: Parámetros más permisivos
             top_docs = getattr(settings, "FOLDER_TOP_DOCS", 15)  # De 10 a 15
@@ -626,6 +630,7 @@ class ChatDocumentsService:
                 vector_store=self.vector_store,
                 chat_id=effective_chat_id,  # 🆕 Usa "global" o chat_id según priorización
                 doc_ids=effective_doc_ids,
+                doc_source_map=doc_source_map, 
                 k=min(int(k) if k else 25, top_chunks),  # 🎯 25 en lugar de 20
                 per_doc_k=20,  # 🎯 20 en lugar de 16
                 top_docs=top_docs,
@@ -743,6 +748,7 @@ class ChatDocumentsService:
     def delete_session_document(self, chat_id: str, doc_id: str) -> bool:
         """✅ Delete document - FUNCIONAL"""
         self.vector_store.delete_vector_store(chat_id, doc_id)
+        self.chat_manager.repo.remove_document_from_chat(chat_id, doc_id)
         return True
 
     async def delete_chat_document(self, chat_id: str, doc_id: str) -> bool:

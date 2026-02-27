@@ -152,13 +152,6 @@ export default function QueryBox({
         sources: Array.isArray(data?.sources) ? data.sources : [],
         chatId: effectiveChatId,
       });
-
-      onSend({
-        type: "ai",
-        text: data.answer || "Sin respuesta generada.",
-        sources: data.sources || [],
-        chatId: effectiveChatId,
-      });
     } catch (err) {
       console.error("Error querying documents:", err);
 

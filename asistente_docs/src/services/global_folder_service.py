@@ -150,7 +150,7 @@ class GlobalFolderService:
                 # Check if already indexed (unless force_reindex)
                 if not force_reindex and self.hash_registry.hash_exists(file_hash):
                     # Document already processed, just add reference
-                    existing_doc = self.hash_registry.get_document_info(file_hash)
+                    existing_doc = self.hash_registry.get_document_by_hash(file_hash)
                     if existing_doc:
                         indexed_docs.append({
                             "doc_id": existing_doc["doc_id"],
